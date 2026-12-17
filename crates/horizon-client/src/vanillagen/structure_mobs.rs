@@ -69,20 +69,28 @@ fn fill_behind<T: Send + Sync + 'static>(
     name: &str,
     load: impl FnOnce() -> T + Send + 'static,
 ) -> Option<std::thread::JoinHandle<()>> {
-    let cell = Arc::downgrade(cell);
-    let spawned = std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            // The world closed before the thread ran: nothing to load for.
-            if let Some(cell) = cell.upgrade() {
-                cell.get_or_init(load);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (cell, name, load);
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let cell = Arc::downgrade(cell);
+        let spawned = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                // The world closed before the thread ran: nothing to load for.
+                if let Some(cell) = cell.upgrade() {
+                    cell.get_or_init(load);
+                }
+            });
+        match spawned {
+            Ok(handle) => Some(handle),
+            Err(e) => {
+                log::warn!("Horizon: {name} not loaded ahead ({e}): loaded when first needed");
+                None
             }
-        });
-    match spawned {
-        Ok(handle) => Some(handle),
-        Err(e) => {
-            log::warn!("Horizon: {name} not loaded ahead ({e}): loaded when first needed");
-            None
         }
     }
 }

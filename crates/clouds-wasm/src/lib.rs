@@ -273,6 +273,18 @@ pub fn clouds_on_mouse_motion(dx: f64, dy: f64) {
     horizon_client::web_options::push_web_mouse_motion(dx, dy);
 }
 
+/// Request an immediate world save + flush on the next engine frame.
+#[wasm_bindgen]
+pub fn clouds_request_save() {
+    horizon_client::web_options::request_web_save();
+}
+
+/// Request the game to open the pause menu (used on browser pointerlock exit via ESC).
+#[wasm_bindgen]
+pub fn clouds_request_pause() {
+    horizon_client::web_options::request_web_pause();
+}
+
 /// Start the Clouds game engine inside the browser.
 #[wasm_bindgen]
 pub async fn clouds_start(

@@ -842,6 +842,24 @@ impl Backend for MixerBackend {
         if !looping && self.duplicate(channel, (namespace, &path)) {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let samples = if sound.stream {
+                decode(&file).map(|(s, r, c)| (Arc::new(s), r, c))
+            } else {
+                let key = format!("{namespace}:{path}");
+                let cached = self.cache.lock().ok().and_then(|mut c| c.get(&key));
+                cached.unwrap_or_else(|| {
+                    let samples = decode(&file).map(|(s, r, c)| (Arc::new(s), r, c));
+                    if let Ok(mut c) = self.cache.lock() {
+                        c.insert(key, samples.clone());
+                    }
+                    samples
+                })
+            };
+            attach(&self.mixer, channel, samples, looping);
+            return;
+        }
         if sound.stream {
             // A streamed sound loops by restarting its stream.
             let mixer = self.mixer.clone();
@@ -1792,6 +1810,8 @@ impl Audio {
     /// found.
     #[cfg(feature = "audio")]
     fn should_change_device(&mut self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return false;
         // A splitscreen share plays through the first player's output: it leaves the device,
         // and the mixer's lost flag, to that output.
         if self.backend.owner != 0 {

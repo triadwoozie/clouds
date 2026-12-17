@@ -4886,8 +4886,10 @@ impl Renderer {
             });
         let depth = Self::depth(&device, &config);
         let world_post = world_post::Post::new(&device, frame_format);
-        let uploads = upload::Uploads::new(&device);
-        let section_uploads = upload::Uploads::with_chunk(&device, SECTION_UPLOAD_CHUNK);
+        let mut uploads = upload::Uploads::new(&device);
+        uploads.set_queue(queue.clone());
+        let mut section_uploads = upload::Uploads::with_chunk(&device, SECTION_UPLOAD_CHUNK);
+        section_uploads.set_queue(queue.clone());
         let stars = stars::Stars::new(&device, (frame_format, linear_light));
         let custom_sky = custom_sky::CustomSky::new(&device, (frame_format, linear_light));
         let entity_outline = entity_outline::EntityOutline::new(

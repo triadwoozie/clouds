@@ -431,6 +431,8 @@ impl ApplicationHandler for Game<'_> {
     /// window turns it into a window close, so Minecraft.stop saves the world.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.shut_down();
+        #[cfg(target_arch = "wasm32")]
+        horizon_client::web_options::notify_web_quit();
     }
 }
 

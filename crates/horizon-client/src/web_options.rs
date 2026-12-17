@@ -6,7 +6,35 @@ pub static PLAYER_NAME: RwLock<Option<String>> = RwLock::new(None);
 pub static WORLD_NAME: RwLock<Option<String>> = RwLock::new(None);
 pub static RENDER_DISTANCE: RwLock<Option<u32>> = RwLock::new(None);
 pub static CREATIVE: AtomicBool = AtomicBool::new(false);
+static SAVE_REQUESTED: AtomicBool = AtomicBool::new(false);
+static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
+
+pub fn request_web_save() {
+    SAVE_REQUESTED.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_save_request() -> bool {
+    SAVE_REQUESTED.swap(false, Ordering::Relaxed)
+}
+
+pub fn request_web_pause() {
+    PAUSE_REQUESTED.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_pause_request() -> bool {
+    PAUSE_REQUESTED.swap(false, Ordering::Relaxed)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn notify_web_quit() {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = onQuit)]
+        fn clouds_on_quit();
+    }
+    clouds_on_quit();
+}
 
 pub fn push_web_mouse_motion(dx: f64, dy: f64) {
     if dx.is_finite() && dy.is_finite()

@@ -6188,7 +6188,6 @@ impl Game<'_> {
             self.previous_eye = self.eye;
             self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
         }
-        self.tick_player_model();
         Ok(())
     }
 

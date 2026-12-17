@@ -9,6 +9,8 @@ use std::num::NonZeroU64;
 const CHUNK: u64 = 1 << 20;
 
 pub struct Uploads {
+    device: wgpu::Device,
+    queue: Option<wgpu::Queue>,
     belt: wgpu::util::StagingBelt,
     chunk: u64,
 }
@@ -21,9 +23,16 @@ impl Uploads {
     /// a buffer of its own, rounded up to a power of two).
     pub fn with_chunk(device: &wgpu::Device, chunk: u64) -> Self {
         Self {
+            device: device.clone(),
+            queue: None,
             belt: wgpu::util::StagingBelt::new(device.clone(), chunk),
             chunk,
         }
+    }
+    /// Attach a queue so `wasm32` uploads can use `Queue::write_buffer` /
+    /// `Queue::write_texture` directly without exhausting WebGPU mapped staging memory.
+    pub fn set_queue(&mut self, queue: wgpu::Queue) {
+        self.queue = Some(queue);
     }
     /// A mapped staging slice of at least `size` bytes. The belt gives a
     /// write larger than its chunk a buffer of exactly that size, keeps it for
@@ -52,6 +61,25 @@ impl Uploads {
     ) {
         let row = width as usize * 4;
         debug_assert_eq!(pixels.len(), row * height as usize);
+        #[cfg(target_arch = "wasm32")]
+        if let Some(queue) = &self.queue {
+            let _ = encoder;
+            queue.write_texture(
+                destination,
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row as u32),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            return;
+        }
         let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
         let Some(size) = NonZeroU64::new((padded * height as usize) as u64) else {
             return;
@@ -59,20 +87,52 @@ impl Uploads {
         let alignment = NonZeroU64::new(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
             .expect("non-zero alignment");
         let slice = self.allocate(size, alignment);
+        if let Ok(mut view) = slice.get_mapped_range_mut() {
+            for (i, src) in pixels.chunks(row).enumerate() {
+                view.slice(i * padded..i * padded + row)
+                    .copy_from_slice(src);
+            }
+            drop(view);
+            encoder.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo {
+                    buffer: slice.buffer(),
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: slice.offset(),
+                        bytes_per_row: Some(padded as u32),
+                        rows_per_image: Some(height),
+                    },
+                },
+                destination,
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            return;
+        }
+        let fallback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("uploads texture fallback"),
+            size: size.get(),
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
         {
-            let mut view = slice
+            let mut view = fallback
+                .slice(..)
                 .get_mapped_range_mut()
-                .expect("staging belt slices are mapped");
+                .expect("mapped at creation");
             for (i, src) in pixels.chunks(row).enumerate() {
                 view.slice(i * padded..i * padded + row)
                     .copy_from_slice(src);
             }
         }
+        fallback.unmap();
         encoder.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
-                buffer: slice.buffer(),
+                buffer: &fallback,
                 layout: wgpu::TexelCopyBufferLayout {
-                    offset: slice.offset(),
+                    offset: 0,
                     bytes_per_row: Some(padded as u32),
                     rows_per_image: Some(height),
                 },
@@ -97,6 +157,12 @@ impl Uploads {
         let Some(size) = NonZeroU64::new(bytes.len() as u64) else {
             return;
         };
+        #[cfg(target_arch = "wasm32")]
+        if let Some(queue) = &self.queue {
+            let _ = encoder;
+            queue.write_buffer(target, offset, bytes);
+            return;
+        }
         // The belt's own `write_buffer` checks, kept now that a large write's
         // slice is rounded up past them.
         assert!(
@@ -104,14 +170,38 @@ impl Uploads {
                 && size.get().is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
             "buffer upload at {offset} of {size} bytes must be 4-byte aligned"
         );
-        let alignment = NonZeroU64::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero alignment");
+        // WebGPU's `getMappedRange` requires 8-byte aligned offsets (`MAP_ALIGNMENT`),
+        // which also satisfies `COPY_BUFFER_ALIGNMENT` (4 bytes).
+        let alignment =
+            NonZeroU64::new(wgpu::COPY_BUFFER_ALIGNMENT.max(wgpu::MAP_ALIGNMENT))
+                .expect("non-zero alignment");
         let slice = self.allocate(size, alignment).slice(..size.get());
-        encoder.copy_buffer_to_buffer(slice.buffer(), slice.offset(), target, offset, size.get());
-        slice
+        if let Ok(mut view) = slice.get_mapped_range_mut() {
+            view.slice(..).copy_from_slice(bytes);
+            drop(view);
+            encoder.copy_buffer_to_buffer(
+                slice.buffer(),
+                slice.offset(),
+                target,
+                offset,
+                size.get(),
+            );
+            return;
+        }
+        let fallback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("uploads buffer fallback"),
+            size: size.get(),
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        fallback
+            .slice(..)
             .get_mapped_range_mut()
-            .expect("staging belt slices are mapped")
+            .expect("mapped at creation")
             .slice(..)
             .copy_from_slice(bytes);
+        fallback.unmap();
+        encoder.copy_buffer_to_buffer(&fallback, 0, target, offset, size.get());
     }
     /// Close this frame's staging buffers: they come back for reuse once the
     /// encoder's submission finishes on the GPU.

@@ -705,34 +705,41 @@ impl VanillaTerrain {
     /// thrown later finds the rings ready, and a chunk or a query that
     /// needs them first shares the remaining searches with this thread.
     pub fn search_rings_behind(self: &Arc<Self>) {
-        const QUIET: u64 = 2_000;
-        const LATEST: u64 = 60_000;
-        let terrain = Arc::downgrade(self);
-        let spawned = std::thread::Builder::new()
-            .name("Ring search".into())
-            .spawn(move || {
-                horizon_threads::idle_current();
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    // The world closed: nothing to search for.
-                    let Some(terrain) = terrain.upgrade() else {
-                        return;
-                    };
-                    let now = terrain.elapsed_ms();
-                    let last = terrain
-                        .last_proto
-                        .load(std::sync::atomic::Ordering::Relaxed);
-                    if now >= LATEST || (last > 0 && now - last >= QUIET) {
-                        let _ = terrain
-                            .generator
-                            .worker()
-                            .ring_positions("minecraft:strongholds");
-                        return;
+        #[cfg(target_arch = "wasm32")]
+        {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            const QUIET: u64 = 2_000;
+            const LATEST: u64 = 60_000;
+            let terrain = Arc::downgrade(self);
+            let spawned = std::thread::Builder::new()
+                .name("Ring search".into())
+                .spawn(move || {
+                    horizon_threads::idle_current();
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        // The world closed: nothing to search for.
+                        let Some(terrain) = terrain.upgrade() else {
+                            return;
+                        };
+                        let now = terrain.elapsed_ms();
+                        let last = terrain
+                            .last_proto
+                            .load(std::sync::atomic::Ordering::Relaxed);
+                        if now >= LATEST || (last > 0 && now - last >= QUIET) {
+                            let _ = terrain
+                                .generator
+                                .worker()
+                                .ring_positions("minecraft:strongholds");
+                            return;
+                        }
                     }
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("ring search thread: {e}");
+                });
+            if let Err(e) = spawned {
+                log::warn!("ring search thread: {e}");
+            }
         }
     }
     fn elapsed_ms(&self) -> u64 {

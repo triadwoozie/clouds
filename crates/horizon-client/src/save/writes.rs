@@ -19,6 +19,8 @@ pub(super) struct Outstanding {
     done: Condvar,
     /// What the folder's writes make stale: the portal blocks a search read from saved chunks.
     portals: saved_portals::SavedPortals,
+    #[cfg(target_arch = "wasm32")]
+    wasm_queue: Mutex<std::collections::VecDeque<WriteBatch>>,
 }
 
 fn write_batch(
@@ -105,18 +107,11 @@ impl SaveDir {
                 .written(folder, batch.iter().map(|(key, _, _)| *key));
             #[cfg(target_arch = "wasm32")]
             {
-                write_batch(
-                    &self.root,
-                    &self.regions,
-                    &self.entity_regions,
-                    &self.poi_regions,
-                    &self.pending,
-                    &self.outstanding,
-                    folder,
-                    &batch,
-                );
+                if let Ok(mut q) = self.outstanding.wasm_queue.lock() {
+                    q.push_back((folder, batch));
+                }
                 if wait {
-                    self.write_result()?;
+                    self.flush()?;
                 }
                 return Ok(());
             }
@@ -210,21 +205,66 @@ impl SaveDir {
             .expect("spawn region writer");
         Writer { send, thread }
     }
-    /// Wait until every queued write is on disk.
-    pub fn flush(&self) -> Result<()> {
-        let mut count = self
-            .outstanding
-            .count
-            .lock()
-            .map_err(|_| "writer poisoned")?;
-        while *count > 0 {
-            count = self
-                .outstanding
-                .done
-                .wait(count)
-                .map_err(|_| "writer poisoned")?;
+    /// On `wasm32`, encode and write up to `max_chunks` queued chunk records per frame
+    /// so saving does not cause main-thread frame hitches.
+    #[cfg(target_arch = "wasm32")]
+    pub fn pump_wasm_writes(&self, max_chunks: usize) -> Result<()> {
+        let mut remaining = max_chunks.max(1);
+        while remaining > 0 {
+            let next = {
+                let Ok(mut q) = self.outstanding.wasm_queue.lock() else {
+                    return Err("writer poisoned".into());
+                };
+                match q.pop_front() {
+                    Some((kind, mut batch)) => {
+                        if batch.len() > remaining {
+                            let rest = batch.split_off(remaining);
+                            q.push_front((kind, rest));
+                        }
+                        Some((kind, batch))
+                    }
+                    None => None,
+                }
+            };
+            let Some((kind, batch)) = next else {
+                break;
+            };
+            remaining = remaining.saturating_sub(batch.len());
+            write_batch(
+                &self.root,
+                &self.regions,
+                &self.entity_regions,
+                &self.poi_regions,
+                &self.pending,
+                &self.outstanding,
+                kind,
+                &batch,
+            );
         }
         self.write_result()
+    }
+    /// Wait until every queued write is on disk.
+    pub fn flush(&self) -> Result<()> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            return self.pump_wasm_writes(usize::MAX);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut count = self
+                .outstanding
+                .count
+                .lock()
+                .map_err(|_| "writer poisoned")?;
+            while *count > 0 {
+                count = self
+                    .outstanding
+                    .done
+                    .wait(count)
+                    .map_err(|_| "writer poisoned")?;
+            }
+            self.write_result()
+        }
     }
     /// `ChunkMap.activeChunkWrites`: chunk records, excluding entity/POI IO.
     pub fn active_chunk_writes(&self) -> usize {
@@ -257,6 +297,8 @@ impl SaveDir {
 impl Drop for SaveDir {
     /// Finish queued writes before the world is let go.
     fn drop(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        let _ = self.pump_wasm_writes(usize::MAX);
         if let Some(writer) = self.writer.get_mut().ok().and_then(Option::take) {
             drop(writer.send);
             let _ = writer.thread.join();

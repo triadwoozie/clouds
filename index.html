@@ -1023,6 +1023,29 @@ body.pointer-locked .hud-bar {
     </div>
   </div>
 
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="overlay-backdrop" hidden role="status" aria-live="polite" style="transition: opacity 250ms ease;">
+    <div class="modal-card" style="max-width: 420px; text-align: center;">
+      <h2 class="modal-title" style="font-size: var(--text-lg); margin-bottom: var(--space-2);">Loading Clouds</h2>
+      <p id="loading-status" class="modal-subtitle" style="margin-bottom: var(--space-4);">Preparing WebAssembly &amp; WebGPU...</p>
+      <div class="progress-track" style="height: 8px;">
+        <div id="loading-bar" class="progress-fill" style="width: 35%; transition: width 300ms ease;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quit Game Overlay -->
+  <div id="quit-modal" class="overlay-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="quit-title">
+    <div class="modal-card" style="max-width: 420px; text-align: center;">
+      <h2 id="quit-title" class="modal-title" style="font-size: var(--text-lg); margin-bottom: var(--space-2);">Game Closed</h2>
+      <p class="modal-subtitle" style="margin-bottom: var(--space-5);">Your world saves are stored in browser storage.</p>
+      <div class="row-actions" style="justify-content: center; gap: var(--space-3);">
+        <button type="button" id="btn-relaunch-game" class="btn btn--primary btn--lg">Relaunch Game</button>
+        <button type="button" id="btn-quit-worlds" class="btn btn--secondary btn--lg">Options &amp; Worlds</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Error Overlay -->
   <div id="error-modal" class="overlay-backdrop" hidden role="alertdialog" aria-modal="true" aria-labelledby="error-title">
     <div class="modal-card">
@@ -1306,6 +1329,12 @@ body.pointer-locked .hud-bar {
     optionsModal: document.getElementById('options-modal'),
     errorModal: document.getElementById('error-modal'),
     errorMessage: document.getElementById('error-message'),
+    loadingOverlay: document.getElementById('loading-overlay'),
+    loadingStatus: document.getElementById('loading-status'),
+    loadingBar: document.getElementById('loading-bar'),
+    quitModal: document.getElementById('quit-modal'),
+    btnRelaunchGame: document.getElementById('btn-relaunch-game'),
+    btnQuitWorlds: document.getElementById('btn-quit-worlds'),
     logDrawer: document.getElementById('log-drawer'),
     logBody: document.getElementById('log-body'),
     toastContainer: document.getElementById('toast-container'),
@@ -1334,6 +1363,7 @@ body.pointer-locked .hud-bar {
 
   let engineStarted = false;
   let audioCtx = null;
+  let wasPointerLocked = false;
 
   const isMobile = window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0;
 
@@ -1479,6 +1509,8 @@ body.pointer-locked .hud-bar {
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
+    const unlockedFromGame = wasPointerLocked && !locked;
+    wasPointerLocked = locked;
     document.body.classList.toggle('pointer-locked', locked);
     if (els.pointerStatusPill) {
       els.pointerStatusPill.hidden = locked || !engineStarted;
@@ -1486,6 +1518,17 @@ body.pointer-locked .hud-bar {
     if (!locked) {
       // Ensure cursor is explicitly visible when unlocked so player can click UI buttons
       canvas.style.cursor = 'default';
+      if (
+        unlockedFromGame &&
+        engineStarted &&
+        els.optionsModal.hidden &&
+        els.onboardingModal.hidden &&
+        els.errorModal.hidden &&
+        (!els.quitModal || els.quitModal.hidden) &&
+        typeof window.CloudsWeb?.requestPause === 'function'
+      ) {
+        window.CloudsWeb.requestPause();
+      }
     }
   });
 
@@ -1620,6 +1663,13 @@ body.pointer-locked .hud-bar {
      6. World Management (saves/ in OPFS / IndexedDB)
      ------------------------------------------------------------------------ */
   async function refreshWorldList() {
+    if (engineStarted && typeof window.CloudsWeb?.requestSave === 'function') {
+      window.CloudsWeb.requestSave();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (typeof window.CloudsWeb?.syncVfs === 'function') {
+      await window.CloudsWeb.syncVfs();
+    }
     const allSaveFiles = await vfs.listFiles('saves');
     const worldMap = new Map();
 
@@ -1628,6 +1678,10 @@ body.pointer-locked .hud-bar {
       const slashIdx = rest.indexOf('/');
       if (slashIdx === -1) continue;
       const worldName = rest.slice(0, slashIdx);
+      if (filePath.endsWith('/.clouds_world')) {
+        if (!worldMap.has(worldName)) worldMap.set(worldName, 0);
+        continue;
+      }
       worldMap.set(worldName, (worldMap.get(worldName) || 0) + 1);
     }
 
@@ -1704,11 +1758,15 @@ body.pointer-locked .hud-bar {
       window.CloudsWeb.onError('Zip library (fflate) unavailable for export.');
       return;
     }
+    if (typeof window.CloudsWeb?.requestSave === 'function') {
+      window.CloudsWeb.requestSave();
+      await new Promise((r) => setTimeout(r, 120));
+    }
     if (typeof window.CloudsWeb?.syncVfs === 'function') {
       await window.CloudsWeb.syncVfs();
     }
     const prefix = `saves/${worldName}/`;
-    const files = await vfs.listFiles(`saves/${worldName}`);
+    const files = (await vfs.listFiles(`saves/${worldName}`)).filter((p) => !p.endsWith('/.clouds_world'));
     if (files.length === 0) {
       showToast('World has no saved files yet.');
       return;
@@ -1827,6 +1885,13 @@ body.pointer-locked .hud-bar {
     unlockAudio();
     resizeCanvas();
     els.onboardingModal.hidden = true;
+    if (els.quitModal) els.quitModal.hidden = true;
+    if (els.loadingOverlay) {
+      els.loadingOverlay.style.opacity = '1';
+      els.loadingOverlay.hidden = false;
+      if (els.loadingStatus) els.loadingStatus.textContent = 'Downloading WebAssembly engine...';
+      if (els.loadingBar) els.loadingBar.style.width = '25%';
+    }
     skyBackdrop.hidden = true;
     engineStarted = true;
     appendLog('info', `Starting "${config.worldName}" as "${config.username}" (view distance ${config.renderDistance})...`);
@@ -1849,12 +1914,41 @@ body.pointer-locked .hud-bar {
     onEngineReady: () => {
       engineStarted = true;
       els.onboardingModal.hidden = true;
+      if (els.quitModal) els.quitModal.hidden = true;
+      if (els.loadingOverlay && !els.loadingOverlay.hidden) {
+        if (els.loadingBar) els.loadingBar.style.width = '100%';
+        if (els.loadingStatus) els.loadingStatus.textContent = 'Ready!';
+        els.loadingOverlay.style.opacity = '0';
+        setTimeout(() => {
+          if (els.loadingOverlay) els.loadingOverlay.hidden = true;
+        }, 260);
+      }
       skyBackdrop.hidden = true;
       if (els.pointerStatusPill && document.pointerLockElement !== canvas) {
         els.pointerStatusPill.hidden = false;
       }
       canvas.focus();
-      appendLog('info', 'Game engine ready.');
+      window.CloudsWeb.onLog('info', 'Game engine ready.');
+    },
+    onQuit: () => {
+      engineStarted = false;
+      wasPointerLocked = false;
+      if (document.pointerLockElement) {
+        try { document.exitPointerLock(); } catch (_) {}
+      }
+      if (els.pointerStatusPill) {
+        els.pointerStatusPill.hidden = true;
+      }
+      if (els.loadingOverlay) {
+        els.loadingOverlay.hidden = true;
+      }
+      if (typeof window.CloudsWeb?.syncVfs === 'function') {
+        window.CloudsWeb.syncVfs().catch(() => {});
+      }
+      if (els.quitModal) {
+        els.quitModal.hidden = false;
+      }
+      appendLog('info', 'Game exited.');
     },
     onLog: (level, message) => {
       const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
@@ -2018,6 +2112,17 @@ body.pointer-locked .hud-bar {
     document.getElementById('btn-dismiss-error').addEventListener('click', () => {
       els.errorModal.hidden = true;
     });
+    if (els.btnRelaunchGame) {
+      els.btnRelaunchGame.addEventListener('click', () => {
+        window.location.reload();
+      });
+    }
+    if (els.btnQuitWorlds) {
+      els.btnQuitWorlds.addEventListener('click', () => {
+        if (els.quitModal) els.quitModal.hidden = true;
+        openOptions('worlds');
+      });
+    }
     els.btnFullscreen.addEventListener('click', () => {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen().catch(() => {});
@@ -2050,7 +2155,7 @@ body.pointer-locked .hud-bar {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -2061,6 +2166,18 @@ body.pointer-locked .hud-bar {
   window.CloudsWeb.onMouseMotion = (dx, dy) => {
     if (wasmLoaded) {
       clouds_on_mouse_motion(dx, dy);
+    }
+  };
+
+  window.CloudsWeb.requestSave = () => {
+    if (wasmLoaded) {
+      clouds_request_save();
+    }
+  };
+
+  window.CloudsWeb.requestPause = () => {
+    if (wasmLoaded) {
+      clouds_request_pause();
     }
   };
 
@@ -2119,16 +2236,24 @@ body.pointer-locked .hud-bar {
     const { config, vfs } = event.detail;
     try {
       window.CloudsWeb.onLog('info', 'Loading saved game files...');
+      const loadingStatusEl = document.getElementById('loading-status');
+      const loadingBarEl = document.getElementById('loading-bar');
+      if (loadingStatusEl) loadingStatusEl.textContent = 'Loading WebAssembly module...';
+      if (loadingBarEl) loadingBarEl.style.width = '45%';
       await ensureWasm();
 
       // 1. Pass horizon-data.bin into Rust if present
       if (await vfs.fileExists('horizon-data.bin')) {
+        if (loadingStatusEl) loadingStatusEl.textContent = 'Loading game data...';
+        if (loadingBarEl) loadingBarEl.style.width = '65%';
         window.CloudsWeb.onLog('info', 'Loading game data...');
         const bin = await vfs.readFile('horizon-data.bin');
         clouds_vfs_write('horizon-data.bin', bin);
       }
 
       // 2. Pass all cached resource files into Rust VFS
+      if (loadingStatusEl) loadingStatusEl.textContent = 'Hydrating resource pack files...';
+      if (loadingBarEl) loadingBarEl.style.width = '80%';
       const allFiles = await vfs.listFiles('');
       for (const file of allFiles) {
         if (file !== 'horizon-data.bin' && !file.startsWith('saves/')) {
@@ -2154,8 +2279,12 @@ body.pointer-locked .hud-bar {
         }, 3000);
       }
 
-      window.CloudsWeb.onEngineReady();
+      if (loadingStatusEl) loadingStatusEl.textContent = 'Initializing WebGPU renderer...';
+      if (loadingBarEl) loadingBarEl.style.width = '92%';
       window.CloudsWeb.onLog('info', `Starting Minecraft as "${config.username}" (${targetWorld ? `world "${targetWorld}"` : 'Title Screen'})...`);
+      // Note: winit's EventLoop::run_app on wasm32 unwinds via JS control-flow, so
+      // clouds_start() never resolves normally; mark ready once the engine enters its loop.
+      requestAnimationFrame(() => window.CloudsWeb.onEngineReady());
       await clouds_start(config.username, targetWorld, config.renderDistance, config.creative);
     } catch (err) {
       window.CloudsWeb.onError(err);

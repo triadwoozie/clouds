@@ -56,12 +56,24 @@ pub(super) fn save_now(device: &wgpu::Device, shot: Shot, buffer: &wgpu::Buffer)
     let mapped = waited.and_then(|_| wait_mapped(&receiver, count));
     write(shot, buffer, mapped)
 }
-/// Screenshots being written on their thread.
+#[cfg(target_arch = "wasm32")]
+struct PendingWasmShot {
+    shot: Shot,
+    buffer: wgpu::Buffer,
+    on_mapped: Receiver<Result<(), String>>,
+    needed: usize,
+    ready: usize,
+    error: Option<String>,
+}
+
+/// Screenshots being written on their thread (or non-blocking on `wasm32`).
 pub(super) struct Saves {
     device: wgpu::Device,
     sender: Sender<Saved>,
     receiver: Receiver<Saved>,
     in_flight: usize,
+    #[cfg(target_arch = "wasm32")]
+    wasm_pending: Vec<PendingWasmShot>,
 }
 impl Saves {
     pub fn new(device: &wgpu::Device) -> Self {
@@ -71,6 +83,8 @@ impl Saves {
             sender,
             receiver,
             in_flight: 0,
+            #[cfg(target_arch = "wasm32")]
+            wasm_pending: Vec::new(),
         }
     }
     /// Maps `buffer` (and the HDR copy's), whose copy was just submitted, and writes the
@@ -81,42 +95,92 @@ impl Saves {
         if let Some((_, hdr)) = &shot.hdr {
             map(hdr, &mapped);
         }
-        let done = self.sender.clone();
-        let path = shot.path.clone();
-        let spawned = std::thread::Builder::new()
-            .name("Screenshot writer".into())
-            .spawn(move || {
-                let count = 1 + usize::from(shot.hdr.is_some());
-                let ready = wait_mapped(&on_mapped, count);
-                let _ = done.send(write(shot, &buffer, ready));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let needed = 1 + usize::from(shot.hdr.is_some());
+            self.wasm_pending.push(PendingWasmShot {
+                shot,
+                buffer,
+                on_mapped,
+                needed,
+                ready: 0,
+                error: None,
             });
-        match spawned {
-            Ok(_) => {}
-            Err(e) => {
-                let _ = self.sender.send(Saved {
-                    path,
-                    result: Err(format!("no thread to write it: {e}")),
-                    hdr: None,
-                });
-            }
+            return;
         }
-        self.in_flight += 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let done = self.sender.clone();
+            let path = shot.path.clone();
+            let spawned = std::thread::Builder::new()
+                .name("Screenshot writer".into())
+                .spawn(move || {
+                    let count = 1 + usize::from(shot.hdr.is_some());
+                    let ready = wait_mapped(&on_mapped, count);
+                    let _ = done.send(write(shot, &buffer, ready));
+                });
+            match spawned {
+                Ok(_) => {}
+                Err(e) => {
+                    let _ = self.sender.send(Saved {
+                        path,
+                        result: Err(format!("no thread to write it: {e}")),
+                        hdr: None,
+                    });
+                }
+            }
+            self.in_flight += 1;
+        }
     }
     /// The screenshots written since the last call. Polls the device so a finished frame's
     /// mapping reaches its writer: the render thread never waits for it.
     pub fn finished(&mut self) -> Vec<Saved> {
-        if self.in_flight == 0 {
-            return Vec::new();
+        #[cfg(target_arch = "wasm32")]
+        {
+            if self.wasm_pending.is_empty() {
+                return Vec::new();
+            }
+            let _ = self.device.poll(wgpu::PollType::Poll);
+            let mut completed = Vec::new();
+            let pending = std::mem::take(&mut self.wasm_pending);
+            for mut item in pending {
+                while let Ok(res) = item.on_mapped.try_recv() {
+                    match res {
+                        Ok(()) => item.ready += 1,
+                        Err(e) => {
+                            item.error.get_or_insert(e);
+                        }
+                    }
+                }
+                if item.error.is_some() || item.ready >= item.needed {
+                    let mapped = match item.error {
+                        Some(e) => Err(e),
+                        None => Ok(()),
+                    };
+                    completed.push(write(item.shot, &item.buffer, mapped));
+                } else {
+                    self.wasm_pending.push(item);
+                }
+            }
+            return completed;
         }
-        let _ = self.device.poll(wgpu::PollType::Poll);
-        let saved: Vec<Saved> = self.receiver.try_iter().collect();
-        self.in_flight -= saved.len();
-        saved
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.in_flight == 0 {
+                return Vec::new();
+            }
+            let _ = self.device.poll(wgpu::PollType::Poll);
+            let saved: Vec<Saved> = self.receiver.try_iter().collect();
+            self.in_flight -= saved.len();
+            saved
+        }
     }
 }
 impl Drop for Saves {
     /// A screenshot taken right before quitting is still written whole.
     fn drop(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        return;
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while self.in_flight > 0 && std::time::Instant::now() < deadline {
             let _ = self.device.poll(wgpu::PollType::Poll);

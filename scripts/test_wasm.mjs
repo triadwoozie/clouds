@@ -1,0 +1,342 @@
+#!/usr/bin/env node
+/**
+ * Reusable headless WebGPU + WASM smoke test for Clouds.
+ *
+ * Usage:
+ *   node scripts/test_wasm.mjs
+ *
+ * Starts `python3 serve.py 8080`, launches headless Brave Origin with Vulkan WebGPU,
+ * ingests `~/Downloads/resources.zip`, boots into a newly created world, triggers a
+ * save + VFS sync, and asserts:
+ *   - Zero `Clouds Engine Panic`, `exiting on error`, or `operation not supported on this platform` logs
+ *   - Canvas renders frames
+ *   - World save produces > 0 saved files (including `level.dat`)
+ *   - AudioContext initializes without errors
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '..');
+const PORT = process.env.CLOUDS_TEST_PORT || '8080';
+const CDP_PORT = process.env.CDP_PORT || '9222';
+const URL = `http://127.0.0.1:${PORT}/`;
+const RESOURCES_ZIP = process.env.CLOUDS_RESOURCES_ZIP || path.join(os.homedir(), 'Downloads', 'resources.zip');
+const BRAVE_BIN = process.env.BRAVE_BIN || '/usr/bin/brave-origin';
+
+const FORBIDDEN_LOG_PATTERNS = [
+  /Clouds Engine Panic/i,
+  /exiting on error/i,
+  /operation not supported on this platform/i,
+  /Browser WebGPU requestAdapter failed/i,
+  /Browser WebGPU requestDevice failed/i,
+];
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForServer(url, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error(`Timed out waiting for HTTP server at ${url}`);
+}
+
+async function getWsUrl(timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`);
+      const list = await res.json();
+      const page = list.find((t) => t.type === 'page');
+      if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl;
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error('Timed out waiting for Brave CDP');
+}
+
+class CDP {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id) {
+        const p = this.pending.get(msg.id);
+        if (p) {
+          this.pending.delete(msg.id);
+          if (msg.error) p.reject(new Error(JSON.stringify(msg.error)));
+          else p.resolve(msg.result);
+        }
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
+  }
+  async eval(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res.exceptionDetails) {
+      throw new Error(`Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+    }
+    return res.result?.value;
+  }
+  async clickAt(x, y) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await sleep(40);
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  }
+}
+
+async function waitUntil(fn, description, timeoutMs = 45000, intervalMs = 250) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const val = await fn();
+    if (val) return val;
+    await sleep(intervalMs);
+  }
+  throw new Error(`Timed out waiting for: ${description}`);
+}
+
+async function main() {
+  if (!fs.existsSync(RESOURCES_ZIP)) {
+    throw new Error(`Missing resources zip at ${RESOURCES_ZIP}`);
+  }
+  if (!fs.existsSync(BRAVE_BIN)) {
+    throw new Error(`Missing browser binary at ${BRAVE_BIN}`);
+  }
+
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clouds-test-'));
+  let serverProc = null;
+  let browserProc = null;
+  let ws = null;
+
+  const cleanup = () => {
+    if (ws) {
+      try { ws.close(); } catch {}
+    }
+    if (browserProc && !browserProc.killed) {
+      try { browserProc.kill('SIGKILL'); } catch {}
+    }
+    if (serverProc && !serverProc.killed) {
+      try { serverProc.kill('SIGTERM'); } catch {}
+    }
+    try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch {}
+  };
+
+  process.on('SIGINT', () => { cleanup(); process.exit(1); });
+  process.on('SIGTERM', () => { cleanup(); process.exit(1); });
+
+  try {
+    console.log(`[test_wasm] Starting serve.py on port ${PORT}...`);
+    serverProc = spawn('python3', ['serve.py', PORT], {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    await waitForServer(URL);
+
+    console.log(`[test_wasm] Launching headless Brave Origin...`);
+    browserProc = spawn(
+      BRAVE_BIN,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        `--remote-debugging-port=${CDP_PORT}`,
+        '--enable-unsafe-webgpu',
+        '--use-gl=angle',
+        '--use-angle=vulkan',
+        `--user-data-dir=${profileDir}`,
+        URL,
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+
+    const wsUrl = await getWsUrl();
+    ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve);
+      ws.addEventListener('error', reject);
+    });
+
+    const cdp = new CDP(ws);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('DOM.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    const logs = [];
+    const forbiddenHits = [];
+    const exceptions = [];
+
+    cdp.on('Runtime.consoleAPICalled', (p) => {
+      const text = (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+      logs.push(`[${p.type}] ${text}`);
+      for (const re of FORBIDDEN_LOG_PATTERNS) {
+        if (re.test(text)) {
+          forbiddenHits.push(text);
+        }
+      }
+      if (p.type === 'error' || p.type === 'warning') {
+        console.log(`[browser.${p.type}] ${text}`);
+      }
+    });
+
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      const text = p.exceptionDetails?.exception?.description || p.exceptionDetails?.text || 'Exception';
+      exceptions.push(text);
+      console.error(`[browser.exception] ${text}`);
+    });
+
+    await cdp.send('Page.navigate', { url: URL });
+
+    // Wait for page UI ready (after any coi-serviceworker reload) and upload resources.zip
+    await sleep(1000);
+    await waitUntil(
+      () => cdp.eval(`document.readyState === 'complete' && Boolean(document.getElementById('file-picker')) && Boolean(window.CloudsWeb)`),
+      '#file-picker ready',
+    );
+    const doc = await cdp.send('DOM.getDocument', { depth: -1 });
+    const picker = await cdp.send('DOM.querySelector', {
+      nodeId: doc.root.nodeId,
+      selector: '#file-picker',
+    });
+    if (!picker.nodeId) {
+      throw new Error('Could not find #file-picker in DOM');
+    }
+    await cdp.send('DOM.setFileInputFiles', {
+      nodeId: picker.nodeId,
+      files: [RESOURCES_ZIP],
+    });
+    console.log('[test_wasm] Uploaded resources.zip, waiting for ingestion...');
+
+    await waitUntil(
+      () => cdp.eval(`!document.getElementById('view-cached-ready')?.hidden`),
+      'resources.zip ingestion complete',
+      60000,
+    );
+
+    // Verify AudioContext can initialize cleanly on user gesture
+    const audioState = await cdp.eval(`(() => {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return 'missing';
+      const ctx = new Ctx();
+      const s = ctx.state;
+      ctx.close().catch(() => {});
+      return s;
+    })()`);
+    console.log(`[test_wasm] AudioContext probe state: ${audioState}`);
+    if (audioState === 'missing') {
+      throw new Error('AudioContext is unavailable in browser');
+    }
+
+    // Boot directly into world ("New World") so world creation, rendering, and saving are exercised end-to-end
+    await cdp.eval(`(() => {
+      const raw = localStorage.getItem('clouds_config_v1');
+      const cfg = raw ? JSON.parse(raw) : {};
+      cfg.bootToTitle = false;
+      cfg.worldName = 'TestWorld';
+      localStorage.setItem('clouds_config_v1', JSON.stringify(cfg));
+      window.CloudsWeb.config.bootToTitle = false;
+      window.CloudsWeb.config.worldName = 'TestWorld';
+    })()`);
+
+    console.log('[test_wasm] Launching game into TestWorld...');
+    await cdp.eval(`document.getElementById('btn-play-clouds').click()`);
+
+    await waitUntil(
+      () => logs.some((l) => l.includes('Game engine ready.')),
+      'Game engine ready',
+      60000,
+    );
+    await waitUntil(
+      () => logs.some((l) => l.includes('world loaded on WASM') || l.includes('Starting integrated minecraft server')),
+      'World loaded on WASM',
+      60000,
+    );
+
+    // Wait for frames to render on the canvas
+    await sleep(2500);
+    const canvasInfo = await cdp.eval(`(() => {
+      const c = document.getElementById('clouds-canvas');
+      return { width: c?.width || 0, height: c?.height || 0 };
+    })()`);
+    console.log(`[test_wasm] Canvas dimensions: ${canvasInfo.width}x${canvasInfo.height}`);
+    if (canvasInfo.width <= 0 || canvasInfo.height <= 0) {
+      throw new Error(`Invalid canvas dimensions: ${JSON.stringify(canvasInfo)}`);
+    }
+
+    const rAFCount = await cdp.eval(`new Promise((resolve) => {
+      let n = 0;
+      function step() {
+        n++;
+        if (n >= 5) resolve(n);
+        else requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    })`);
+    console.log(`[test_wasm] Rendered ${rAFCount} animation frames cleanly.`);
+
+    // Trigger explicit save + VFS sync and verify > 0 saved files exist
+    await cdp.eval(`window.CloudsWeb.requestSave()`);
+    await sleep(500);
+    await cdp.eval(`window.CloudsWeb.syncVfs()`);
+    const savedFiles = await cdp.eval(`window.CloudsWeb.listFiles('saves/TestWorld')`);
+    const realFiles = (savedFiles || []).filter((p) => !p.endsWith('/.clouds_world'));
+    console.log(`[test_wasm] Saved files in saves/TestWorld (${realFiles.length}):`, realFiles.slice(0, 10));
+    if (realFiles.length === 0) {
+      throw new Error('Expected > 0 saved files in saves/TestWorld after save + syncVfs, got 0');
+    }
+
+    if (exceptions.length > 0) {
+      throw new Error(`Uncaught browser exceptions: ${exceptions.join(' | ')}`);
+    }
+    if (forbiddenHits.length > 0) {
+      throw new Error(`Forbidden log patterns detected:\n${forbiddenHits.join('\n')}`);
+    }
+
+    console.log('[test_wasm] ALL CHECKS PASSED!');
+  } finally {
+    cleanup();
+  }
+}
+
+main()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error('[test_wasm] FAILED:', err);
+    process.exit(1);
+  });

@@ -11177,6 +11177,37 @@ impl Game<'_> {
                     self.input_look(elapsed.as_secs_f32());
                     self.advance_flight();
                     self.tick_world_icon();
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        if horizon_client::web_options::take_web_save_request()
+                            && self.title.is_none()
+                            && self.remote.is_none()
+                            && self.player.is_some()
+                        {
+                            if let Err(e) = self.save_game_with(true) {
+                                log::warn!("Horizon: web save failed: {e}");
+                            }
+                            if let Err(e) = self.save.flush() {
+                                log::warn!("Horizon: web save flush failed: {e}");
+                            }
+                        } else {
+                            let _ = self.save.pump_wasm_writes(2);
+                        }
+                        if horizon_client::web_options::take_web_pause_request()
+                            && self.title.is_none()
+                            && self.player.is_some()
+                            && self.screen == Screen::Playing
+                            && self.book.is_none()
+                            && self.sign_edit.is_none()
+                            && self.server_packs.prompt.is_none()
+                            && !self.dialog_open()
+                        {
+                            self.pause_focus = None;
+                            self.screen = Screen::Paused;
+                            self.pause_menu = true;
+                            self.capture(false);
+                        }
+                    }
                     let ticked = Instant::now();
                     let rendered = match self.render() {
                         // The callback can fire during this frame; rebuild on
