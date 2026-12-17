@@ -1605,52 +1605,127 @@ body.pointer-locked .hud-bar {
     }
 
     els.ingestProgress.hidden = false;
-    setProgress(2, `Reading ${file.name}…`);
+    setProgress(2, `Streaming ${file.name}…`);
 
     try {
-      const buffer = new Uint8Array(await file.arrayBuffer());
-      setProgress(10, 'Decompressing archive…');
+      const unzipper = new window.fflate.Unzip();
+      unzipper.register(window.fflate.UnzipInflate);
 
-      const entries = await new Promise((resolve, reject) => {
-        window.fflate.unzip(buffer, (err, res) => {
-          if (err) reject(err);
-          else resolve(res);
-        });
-      });
+      const pendingWrites = [];
+      let unzipErr = null;
+      let totalFiles = 0;
+      const directRoots = ['assets/', 'data/', 'worldgen/', 'biome-parameters/'];
+      let detectedWrapper = null;
 
-      const filePaths = Object.keys(entries).filter((p) => !p.endsWith('/') && entries[p].length >= 0);
-      if (filePaths.length === 0) {
+      const normalizeEntryPath = (rawPath) => {
+        if (!rawPath || rawPath.endsWith('/')) return '';
+        const clean = rawPath.replace(/^\/+/, '');
+        if (clean === 'horizon-data.bin' || directRoots.some((r) => clean.startsWith(r))) {
+          detectedWrapper = '';
+          return clean;
+        }
+        if (detectedWrapper === null) {
+          const slash = clean.indexOf('/');
+          if (slash > 0) {
+            const rest = clean.slice(slash + 1);
+            if (rest === 'horizon-data.bin' || directRoots.some((r) => rest.startsWith(r))) {
+              detectedWrapper = clean.slice(0, slash + 1);
+            }
+          }
+        }
+        if (detectedWrapper && clean.startsWith(detectedWrapper)) {
+          return clean.slice(detectedWrapper.length);
+        }
+        return clean;
+      };
+
+      unzipper.onfile = (stream) => {
+        if (stream.name.endsWith('/')) return;
+        const chunks = [];
+        let totalLen = 0;
+        stream.ondata = (err, chunk, final) => {
+          if (err) {
+            unzipErr = err;
+            return;
+          }
+          if (chunk && chunk.length > 0) {
+            chunks.push(chunk);
+            totalLen += chunk.length;
+          }
+          if (final) {
+            const targetPath = normalizeEntryPath(stream.name);
+            if (!targetPath) return;
+            let merged;
+            if (chunks.length === 1) {
+              merged = chunks[0];
+            } else {
+              merged = new Uint8Array(totalLen);
+              let offset = 0;
+              for (const c of chunks) {
+                merged.set(c, offset);
+                offset += c.length;
+              }
+            }
+            pendingWrites.push({ path: targetPath, data: merged });
+          }
+        };
+        stream.start();
+      };
+
+      const totalBytes = file.size || 0;
+      let bytesRead = 0;
+
+      const flushPending = async () => {
+        while (pendingWrites.length > 0) {
+          const batch = pendingWrites.splice(0, pendingWrites.length);
+          for (const item of batch) {
+            await vfs.writeFile(item.path, item.data);
+            totalFiles++;
+            if (totalFiles % 20 === 0) {
+              const pct = totalBytes > 0 ? 5 + (bytesRead / totalBytes) * 90 : 50;
+              setProgress(pct, `Storing (${totalFiles} files): ${item.path}`);
+            }
+          }
+        }
+      };
+
+      if (typeof file.stream === 'function') {
+        const reader = file.stream().getReader();
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            unzipper.push(new Uint8Array(0), true);
+            if (unzipErr) throw unzipErr;
+            await flushPending();
+            break;
+          }
+          if (value && value.length > 0) {
+            bytesRead += value.length;
+            unzipper.push(value, false);
+            if (unzipErr) throw unzipErr;
+            await flushPending();
+          }
+        }
+      } else {
+        const buffer = new Uint8Array(await file.arrayBuffer());
+        const CHUNK_SIZE = 2 * 1024 * 1024;
+        for (let off = 0; off < buffer.length; off += CHUNK_SIZE) {
+          const end = Math.min(off + CHUNK_SIZE, buffer.length);
+          const isLast = end === buffer.length;
+          bytesRead = end;
+          unzipper.push(buffer.subarray(off, end), isLast);
+          if (unzipErr) throw unzipErr;
+          await flushPending();
+        }
+      }
+
+      if (totalFiles === 0) {
         throw new Error('Archive appears to be empty.');
       }
 
-      // Strip common top-level wrapper folder if user zipped a parent directory
-      const hasDirectStructure = filePaths.some(
-        (p) => p.startsWith('assets/') || p.startsWith('data/') || p === 'horizon-data.bin'
-      );
-      let commonPrefix = '';
-      if (!hasDirectStructure) {
-        const firstSeg = filePaths[0].split('/')[0];
-        if (firstSeg && filePaths.every((p) => p.startsWith(`${firstSeg}/`))) {
-          commonPrefix = `${firstSeg}/`;
-        }
-      }
-
-      const total = filePaths.length;
-      for (let i = 0; i < total; i++) {
-        const rawKey = filePaths[i];
-        const targetPath = commonPrefix ? rawKey.slice(commonPrefix.length) : rawKey;
-        if (!targetPath) continue;
-
-        await vfs.writeFile(targetPath, entries[rawKey]);
-
-        if (i % 20 === 0 || i === total - 1) {
-          const pct = 15 + ((i + 1) / total) * 85;
-          setProgress(pct, `Storing (${i + 1}/${total}): ${targetPath}`);
-        }
-      }
-
-      appendLog('info', `Ingested ${total} resource files into ${vfs.mode.toUpperCase()}.`);
-      showToast(`Imported ${total} asset files`);
+      setProgress(100, `Stored ${totalFiles} files.`);
+      appendLog('info', `Ingested ${totalFiles} resource files into ${vfs.mode.toUpperCase()}.`);
+      showToast(`Imported ${totalFiles} asset files`);
       els.ingestProgress.hidden = true;
       await detectCachedAssets();
     } catch (err) {
