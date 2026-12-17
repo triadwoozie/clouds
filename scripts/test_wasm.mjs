@@ -319,6 +319,34 @@ async function main() {
       throw new Error('Expected > 0 saved files in saves/TestWorld after save + syncVfs, got 0');
     }
 
+    // Trigger Pause -> click "Save and Quit to Title" and assert #quit-modal does NOT appear
+    console.log('[test_wasm] Opening pause menu and clicking Save and Quit to Title...');
+    await cdp.eval(`window.CloudsWeb.requestPause()`);
+    await sleep(400);
+    await cdp.clickAt(640, 522);
+    await sleep(2500);
+    const quitVisible = await cdp.eval(`!document.getElementById('quit-modal')?.hidden`);
+    if (quitVisible) {
+      throw new Error('#quit-modal appeared after Save and Quit to Title');
+    }
+    console.log('[test_wasm] Save and Quit to Title returned cleanly without triggering #quit-modal.');
+
+    // Reload page, open Options -> World Saves, and verify TestWorld still shows > 0 files
+    console.log('[test_wasm] Reloading page to verify world persistence in Options & Worlds...');
+    await cdp.send('Page.reload', { ignoreCache: false });
+    await sleep(1000);
+    await waitUntil(
+      () => cdp.eval(`document.readyState === 'complete' && Boolean(window.CloudsWeb) && Boolean(document.getElementById('btn-open-options'))`),
+      'Page ready after reload',
+    );
+    await cdp.eval(`document.getElementById('btn-open-options').click(); document.getElementById('tab-worlds').click();`);
+    await sleep(800);
+    const worldListText = await cdp.eval(`document.getElementById('world-list')?.innerText || ''`);
+    console.log('[test_wasm] World list after reload:', worldListText.replace(/\n/g, ' | '));
+    if (!worldListText.includes('TestWorld') || /\b0 files\b/.test(worldListText)) {
+      throw new Error(`Expected TestWorld with > 0 files after reload, got: ${worldListText}`);
+    }
+
     if (exceptions.length > 0) {
       throw new Error(`Uncaught browser exceptions: ${exceptions.join(' | ')}`);
     }

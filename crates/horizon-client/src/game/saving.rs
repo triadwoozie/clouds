@@ -151,6 +151,8 @@ impl Game<'_> {
                     Ok(true)
                 }
                 Stage::Generation => {
+                    #[cfg(target_arch = "wasm32")]
+                    horizon_threads::jobs::pump_jobs_budget(16, Duration::from_millis(12));
                     if save.started.elapsed() > Duration::from_secs(30) {
                         return Err("chunk generation did not finish before saving".into());
                     }
@@ -206,6 +208,8 @@ impl Game<'_> {
                     Ok(false)
                 }
                 Stage::Writes => {
+                    #[cfg(target_arch = "wasm32")]
+                    self.save.pump_wasm_writes(16)?;
                     let players = self.finish_player_autosaves(false)?;
                     Ok(self.save.writes_finished()? && players)
                 }

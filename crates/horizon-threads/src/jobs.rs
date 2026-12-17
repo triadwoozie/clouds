@@ -422,8 +422,18 @@ fn take_far_place(inner: &Inner, cap: usize) -> bool {
 /// Run any pending jobs synchronously on the calling thread.
 /// Useful in single-threaded environments like WebAssembly.
 pub fn pump_jobs() {
+    pump_jobs_budget(usize::MAX, Duration::MAX);
+}
+
+/// Run up to `max_jobs` queued worker jobs within `budget` on the calling thread.
+pub fn pump_jobs_budget(max_jobs: usize, budget: Duration) {
     if let Some(pool) = POOL.get() {
-        while let Some((entry, far)) = choose(&pool.inner) {
+        let started = Instant::now();
+        let mut ran = 0usize;
+        while ran < max_jobs {
+            let Some((entry, far)) = choose(&pool.inner) else {
+                break;
+            };
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 entry.source.run(0)
             }));
@@ -436,6 +446,10 @@ pub fn pump_jobs() {
             if entry.retired.load(Ordering::SeqCst) {
                 drop(lock(&pool.inner.sleep));
                 pool.inner.finished.notify_all();
+            }
+            ran += 1;
+            if started.elapsed() >= budget {
+                break;
             }
         }
     }

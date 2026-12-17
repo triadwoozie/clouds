@@ -8,6 +8,7 @@ pub static RENDER_DISTANCE: RwLock<Option<u32>> = RwLock::new(None);
 pub static CREATIVE: AtomicBool = AtomicBool::new(false);
 static SAVE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
+static OPTIONS_DIRTY: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
 
 pub fn request_web_save() {
@@ -66,6 +67,27 @@ pub fn set_options(name: Option<String>, world: Option<String>, dist: Option<u32
     CREATIVE.store(creative, Ordering::Relaxed);
 }
 
+pub fn update_options(name: Option<String>, dist: Option<u32>, creative: Option<bool>) {
+    if let Some(n) = name
+        && let Ok(mut lock) = PLAYER_NAME.write()
+    {
+        *lock = Some(n);
+    }
+    if let Some(d) = dist
+        && let Ok(mut lock) = RENDER_DISTANCE.write()
+    {
+        *lock = Some(d);
+    }
+    if let Some(c) = creative {
+        CREATIVE.store(c, Ordering::Relaxed);
+    }
+    OPTIONS_DIRTY.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_options_dirty() -> bool {
+    OPTIONS_DIRTY.swap(false, Ordering::Relaxed)
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn is_web_pointer_locked() -> bool {
     web_sys::window()
@@ -76,12 +98,12 @@ pub fn is_web_pointer_locked() -> bool {
 
 #[cfg(target_arch = "wasm32")]
 pub fn request_web_pointer_lock() {
-    if let Some(doc) = web_sys::window().and_then(|w| w.document())
-        && doc.pointer_lock_element().is_none()
-        && let Some(canvas) = doc.get_element_by_id("clouds-canvas")
-    {
-        canvas.request_pointer_lock();
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = requestLock)]
+        fn clouds_request_lock();
     }
+    clouds_request_lock();
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1981,6 +1981,7 @@ body.pointer-locked .hud-bar {
      ------------------------------------------------------------------------ */
   window.CloudsWeb = {
     canvas,
+    requestLock,
     readFile: (path) => vfs.readFile(path),
     fileExists: (path) => vfs.fileExists(path),
     writeFile: (path, data) => vfs.writeFile(path, data),
@@ -2137,19 +2138,35 @@ body.pointer-locked .hud-bar {
     els.tabWorlds.addEventListener('click', () => openOptions('worlds'));
     els.tabStorage.addEventListener('click', () => openOptions('storage'));
 
+    let optionsSyncTimer = null;
+    function scheduleWebOptionsSync() {
+      if (optionsSyncTimer) clearTimeout(optionsSyncTimer);
+      optionsSyncTimer = setTimeout(() => {
+        optionsSyncTimer = null;
+        if (typeof window.CloudsWeb?.updateOptions === 'function') {
+          window.CloudsWeb.updateOptions(config.username, config.renderDistance, config.creative);
+        }
+      }, 150);
+    }
+
     els.inputUsername.addEventListener('input', (e) => {
       config.username = e.target.value.trim() || 'CloudWalker';
       saveConfig(config);
+      scheduleWebOptionsSync();
     });
     els.inputRenderDistance.addEventListener('input', (e) => {
       config.renderDistance = Number(e.target.value);
       els.renderDistanceVal.textContent = `${config.renderDistance} chunks`;
       saveConfig(config);
+      scheduleWebOptionsSync();
     });
     els.toggleCreative.addEventListener('click', () => {
       config.creative = !config.creative;
       els.toggleCreative.setAttribute('aria-checked', String(config.creative));
       saveConfig(config);
+      if (typeof window.CloudsWeb?.updateOptions === 'function') {
+        window.CloudsWeb.updateOptions(config.username, config.renderDistance, config.creative);
+      }
     });
     if (els.toggleBootTitle) {
       els.toggleBootTitle.addEventListener('click', () => {
@@ -2230,7 +2247,7 @@ body.pointer-locked .hud-bar {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause, clouds_update_options } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -2253,6 +2270,12 @@ body.pointer-locked .hud-bar {
   window.CloudsWeb.requestPause = () => {
     if (wasmLoaded) {
       clouds_request_pause();
+    }
+  };
+
+  window.CloudsWeb.updateOptions = (username, renderDistance, creative) => {
+    if (wasmLoaded) {
+      clouds_update_options(username, renderDistance, creative);
     }
   };
 
@@ -2337,14 +2360,13 @@ body.pointer-locked .hud-bar {
         }
       }
 
-      // 3. Load active world saves if present
+      // 3. Hydrate all saved worlds into Rust VFS so both direct-boot and Title Screen see them
       const targetWorld = config.bootToTitle !== false ? null : (config.worldName || null);
-      if (targetWorld) {
-        const worldFiles = await vfs.listFiles(`saves/${targetWorld}`);
-        for (const wf of worldFiles) {
-          const bytes = await vfs.readFile(wf);
-          clouds_vfs_write(wf, bytes);
-        }
+      const savedFiles = await vfs.listFiles('saves');
+      for (const wf of savedFiles) {
+        if (wf.endsWith('/.clouds_world')) continue;
+        const bytes = await vfs.readFile(wf);
+        clouds_vfs_write(wf, bytes);
       }
 
       activeVfs = vfs;

@@ -6184,9 +6184,43 @@ impl Game<'_> {
                 health: &self.health_resources,
             }
             .controlled_simulation_tick_with_sprint_window(keys, sprint_window)?;
-            player.events.clear();
+            let drained = std::mem::take(&mut player.events);
+            let feet = [player.position.x, player.position.y, player.position.z];
             self.previous_eye = self.eye;
             self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
+            if self.remote.is_none() {
+                for event in drained {
+                    match event {
+                        horizon_client::motion::MotionEvent::HurtSound(sound) => {
+                            self.audio.play(sound, Some(feet), 1.0, 1.0);
+                        }
+                        horizon_client::motion::MotionEvent::Swim { volume, pitch } => {
+                            self.audio.play("minecraft:entity.player.swim", Some(feet), volume, pitch);
+                        }
+                        horizon_client::motion::MotionEvent::Splash {
+                            volume,
+                            pitch,
+                            high_speed,
+                        } => {
+                            let sound = if high_speed {
+                                "minecraft:entity.player.splash.high_speed"
+                            } else {
+                                "minecraft:entity.player.splash"
+                            };
+                            self.audio.play(sound, Some(feet), volume, pitch);
+                        }
+                        horizon_client::motion::MotionEvent::Fall(
+                            ev @ (horizon_client::landing::FallEvent::Sound { .. }
+                            | horizon_client::landing::FallEvent::BlockFallSound { .. }),
+                        ) => {
+                            if let Some((name, volume, pitch)) = ev.heard_fall_sound(self.res.facts()) {
+                                self.audio.play(&name, Some(feet), volume, pitch);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
         }
         Ok(())
     }

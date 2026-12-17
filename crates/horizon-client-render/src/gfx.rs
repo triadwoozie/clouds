@@ -6896,6 +6896,9 @@ impl Renderer {
     /// Configures the window surface again. One that fails is still the one
     /// wgpu configured before, which acquisition reports as a validation error.
     fn configure_surface(&mut self) {
+        if self.device_lost() || self.suspended {
+            return;
+        }
         self.frame_gen.stop();
         // The submit thread may still present to the old swapchain.
         self.queue.wait();

@@ -1398,6 +1398,16 @@ impl HudAtlas {
                 images.push(image);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(logo) = images
+            .iter_mut()
+            .find(|i| i.0 == crate::title_edition::LOGO_SPRITE)
+        {
+            let (w, h, pixels) = crate::title_edition::clouds_logo();
+            logo.1 = w;
+            logo.2 = h;
+            logo.3 = pixels;
+        }
         // The title screen's "JAVA EDITION" banner reads "RUST EDITION".
         if let Some(edition) = images
             .iter_mut()

@@ -801,6 +801,16 @@ impl Title {
     pub fn new(saves: PathBuf, resources: &Path) -> Self {
         use chrono::Datelike;
         let today = chrono::Local::now();
+        #[cfg(target_arch = "wasm32")]
+        let splashes = "\
+Play directly from your browser!
+Powered by WebGPU!
+No downloads needed!
+Built with Rust & WebAssembly!
+Voxel worlds in a tab!
+Saves stay private on your device!"
+            .to_owned();
+        #[cfg(not(target_arch = "wasm32"))]
         let splashes =
             std::fs::read_to_string(resources.join("assets/minecraft/texts/splashes.txt"))
                 .unwrap_or_default();

@@ -359,6 +359,13 @@ impl Game<'_> {
                 Event::ButtonClick => self.audio.play_button_click(),
                 Event::Changed => {
                     self.settings.save(&Self::options_path());
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        self.pending_wasm_apply_settings_at = Some(
+                            std::time::Instant::now() + std::time::Duration::from_millis(150),
+                        );
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
                     self.apply_settings();
                     self.switch_mods();
                     self.sync_native_switches();
@@ -367,6 +374,13 @@ impl Game<'_> {
                     self.ui.options.agent_status = self.agent_status_lines();
                 }
                 Event::SliderDrag => {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        self.pending_wasm_apply_settings_at = Some(
+                            std::time::Instant::now() + std::time::Duration::from_millis(150),
+                        );
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
                     self.apply_settings();
                 }
                 // Options.createSoundSliderOptionInstance: the preview plays

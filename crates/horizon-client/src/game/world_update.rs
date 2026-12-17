@@ -328,7 +328,8 @@ impl Game<'_> {
             let g = &self.settings.horizon;
             let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0;
             // The meshes, once copied, are freed by a worker (`Streaming::free`).
-            if !budgeted && self.pending_uploads.is_empty() && uploads.len() <= AUTO_UPLOADS_AT_ONCE
+            let max_at_once = if cfg!(target_arch = "wasm32") { 2 } else { AUTO_UPLOADS_AT_ONCE };
+            if !budgeted && self.pending_uploads.is_empty() && uploads.len() <= max_at_once
             {
                 if !uploads.is_empty() {
                     log::info!("Horizon: uploading {} meshed sections to GPU", uploads.len());

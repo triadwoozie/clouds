@@ -2846,6 +2846,7 @@ struct Game<'a> {
     native_mod_screen: Option<String>,
     /// Meshed sections waiting for an upload budget (Horizon settings).
     pending_uploads: Vec<((i32, i32, i32), horizon_client::mesher::SectionMesh)>,
+    pending_wasm_apply_settings_at: Option<Instant>,
     upload_pace: upload_pace::UploadPace,
     /// This frame's view frustum, for culling entities and block entities.
     view_frustum: Option<horizon_client::gfx::Frustum>,
@@ -7490,29 +7491,6 @@ impl Game<'_> {
                 *cell = Some(stack);
             }
         }
-        if self.creative && level.inventory.is_empty() && level.position.is_none() {
-            for (i, name) in [
-                "minecraft:grass_block",
-                "minecraft:stone",
-                "minecraft:oak_planks",
-                "minecraft:glass",
-                "minecraft:torch",
-                "minecraft:oak_log",
-                "minecraft:chest",
-                "minecraft:furnace",
-                "minecraft:diamond_pickaxe",
-            ]
-            .iter()
-            .enumerate()
-            {
-                inventory[i] = Some(ItemStack {
-                    item: Arc::from(*name),
-                    count: 1,
-                    damage: 0,
-                    extra: None,
-                });
-            }
-        }
         let (yaw, pitch) = self
             .options
             .look
@@ -8887,13 +8865,17 @@ impl Game<'_> {
         {
             return;
         }
-        let deadline = self
-            .server_tick_deadline
-            .unwrap_or_else(|| Instant::now() + self.clock.tick_duration());
+        let deadline = if cfg!(target_arch = "wasm32") {
+            Instant::now() + Duration::from_millis(2)
+        } else {
+            self.server_tick_deadline
+                .unwrap_or_else(|| Instant::now() + self.clock.tick_duration())
+        };
+        let max_active_writes = if cfg!(target_arch = "wasm32") { 16 } else { 128 };
         let mut modified = std::mem::take(&mut self.world.modified);
         modified.save_eagerly(
             Instant::now(),
-            || Instant::now() < deadline && self.save.active_chunk_writes() < 128,
+            || Instant::now() < deadline && self.save.active_chunk_writes() < max_active_writes,
             |key| self.world.chunks.contains_key(&key),
             |key| {
                 // `saveChunkIfNeeded` saves only a LevelChunk, so a lit one; a
@@ -11123,7 +11105,13 @@ impl Game<'_> {
                     }
                     if self.title.is_none() {
                         #[cfg(target_arch = "wasm32")]
-                        horizon_threads::jobs::pump_jobs();
+                        {
+                            if self.player.is_none() {
+                                horizon_threads::jobs::pump_jobs_budget(12, Duration::from_millis(12));
+                            } else {
+                                horizon_threads::jobs::pump_jobs_budget(3, Duration::from_millis(4));
+                            }
+                        }
                         horizon_client::spans::time("update_world", || self.update_world());
                         horizon_client::spans::time("spawn_player", || self.spawn_player())?;
                     }
@@ -11179,6 +11167,37 @@ impl Game<'_> {
                     self.tick_world_icon();
                     #[cfg(target_arch = "wasm32")]
                     {
+                        if horizon_client::web_options::take_web_options_dirty() {
+                            if let Ok(lock) = horizon_client::web_options::PLAYER_NAME.read()
+                                && let Some(name) = lock.as_ref()
+                                && !name.trim().is_empty()
+                            {
+                                self.options.player_name = Some(name.clone());
+                            }
+                            if let Ok(lock) = horizon_client::web_options::RENDER_DISTANCE.read()
+                                && let Some(dist) = *lock
+                            {
+                                let clamped = dist.clamp(2, 32) as i32;
+                                if self.settings.render_distance != clamped {
+                                    self.settings.render_distance = clamped;
+                                    self.pending_wasm_apply_settings_at = Some(Instant::now());
+                                }
+                            }
+                            let web_creative = horizon_client::web_options::CREATIVE
+                                .load(std::sync::atomic::Ordering::Relaxed);
+                            self.options.creative = web_creative;
+                            if self.title.is_none() && self.remote.is_none() {
+                                self.creative = web_creative;
+                                self.level.creative = web_creative;
+                            }
+                        }
+                        if self
+                            .pending_wasm_apply_settings_at
+                            .is_some_and(|at| Instant::now() >= at)
+                        {
+                            self.pending_wasm_apply_settings_at = None;
+                            self.apply_settings();
+                        }
                         if horizon_client::web_options::take_web_save_request()
                             && self.title.is_none()
                             && self.remote.is_none()
@@ -11191,7 +11210,7 @@ impl Game<'_> {
                                 log::warn!("Horizon: web save flush failed: {e}");
                             }
                         } else {
-                            let _ = self.save.pump_wasm_writes(2);
+                            let _ = self.save.pump_wasm_writes(1);
                         }
                         if horizon_client::web_options::take_web_pause_request()
                             && self.title.is_none()
@@ -11870,6 +11889,7 @@ impl<'a> Game<'a> {
             async_particle_culler: RefCell::new(Default::default()),
             pack_shadow_casters: (false, false),
             pending_uploads: Vec::new(),
+            pending_wasm_apply_settings_at: None,
             upload_pace: Default::default(),
             frame_graph: Default::default(),
             extras: Default::default(),

@@ -241,7 +241,19 @@ pub fn vfs_read(path: &Path) -> Option<Vec<u8>> {
 pub fn list_dir(dir: &Path) -> Vec<String> {
     let mut results = std::collections::BTreeSet::new();
     let dir_str = dir.to_str().unwrap_or("").trim_start_matches('.').trim_start_matches('/');
-    let dir_clean = dir_str.trim_matches('/');
+    let mut dir_clean = dir_str.trim_matches('/');
+    if !dir_clean.is_empty() && !holds_folder(dir_clean) && !dir_clean.starts_with("saves") {
+        for folder in FOLDERS.iter().copied().chain(std::iter::once("saves")) {
+            let needle = format!("/{folder}");
+            if let Some(idx) = dir_clean.find(&needle) {
+                let tail = &dir_clean[idx + 1..];
+                if tail == folder || tail.starts_with(&format!("{folder}/")) {
+                    dir_clean = tail;
+                    break;
+                }
+            }
+        }
+    }
 
     // 1. From global prepared files
     if let Some(files) = global_prepared() {

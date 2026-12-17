@@ -60,6 +60,88 @@ pub fn rust_edition(width: u32, height: u32, pixels: &[u8]) -> Option<Vec<u8>> {
     (fingerprint(width, height, pixels) == VANILLA).then(|| compose(pixels))
 }
 
+pub const LOGO_SPRITE: &str = "gui/title/minecraft";
+
+/// Blocky 3D-extruded "CLOUDS" title logo (256x64 RGBA, top 44 rows used).
+pub fn clouds_logo() -> (u32, u32, Vec<u8>) {
+    const W: usize = 256;
+    const H: usize = 64;
+    const GW: usize = 32;
+    const GH: usize = 32;
+    const GAP: usize = 6;
+    // 6 letters * 32 + 5 * 6 = 222px, centered in 256px -> left = 17, top = 4.
+    const START_X: usize = 17;
+    const START_Y: usize = 4;
+
+    const C: &[[usize; 4]] = &[[4, 0, 28, 7], [0, 4, 8, 28], [4, 25, 28, 32], [24, 4, 32, 10], [24, 22, 32, 28]];
+    const L: &[[usize; 4]] = &[[0, 0, 8, 32], [0, 25, 32, 32]];
+    const O: &[[usize; 4]] = &[[4, 0, 28, 7], [0, 4, 8, 28], [24, 4, 32, 28], [4, 25, 28, 32]];
+    const D: &[[usize; 4]] = &[[0, 0, 24, 7], [0, 0, 8, 32], [24, 4, 32, 28], [0, 25, 24, 32]];
+
+    let u_rects: &[[usize; 4]] = &[[0, 0, 8, 28], [24, 0, 32, 28], [4, 25, 28, 32]];
+    let s_rects: &[[usize; 4]] = &[[4, 0, 28, 7], [0, 4, 8, 15], [4, 13, 28, 19], [24, 17, 32, 28], [4, 25, 28, 32]];
+
+    let mut face = vec![false; W * H];
+    for (i, rects) in [C, L, O, u_rects, D, s_rects].into_iter().enumerate() {
+        let lx = START_X + i * (GW + GAP);
+        for &[x0, y0, x1, y1] in rects {
+            for y in START_Y + y0..START_Y + y1 {
+                for x in lx + x0..lx + x1 {
+                    face[y * W + x] = true;
+                }
+            }
+        }
+    }
+
+    let mut out = vec![0u8; W * H * 4];
+    let set = |buf: &mut [u8], x: usize, y: usize, rgba: [u8; 4]| {
+        if x < W && y < H {
+            let idx = (y * W + x) * 4;
+            buf[idx..idx + 4].copy_from_slice(&rgba);
+        }
+    };
+
+    // Outline around face + 6px extrusion
+    for y in 0..H {
+        for x in 0..W {
+            let in_extrusion = (1..=6).any(|d| y >= d && face[(y - d) * W + x]);
+            let near = |px: usize, py: usize| -> bool {
+                for dy in -2i32..=2 {
+                    for dx in -2i32..=2 {
+                        let nx = px as i32 + dx;
+                        let ny = py as i32 + dy;
+                        if nx >= 0 && ny >= 0 && (nx as usize) < W && (ny as usize) < H {
+                            let idx = ny as usize * W + nx as usize;
+                            if face[idx] || (1..=6).any(|d| ny as usize >= d && face[(ny as usize - d) * W + nx as usize]) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                false
+            };
+            if face[y * W + x] {
+                let top = y == 0 || !face[(y - 1) * W + x];
+                let bot = y + 1 >= H || !face[(y + 1) * W + x];
+                let shade = if top {
+                    [242, 245, 250, 255]
+                } else if bot {
+                    [168, 174, 184, 255]
+                } else {
+                    let grad = ((y.saturating_sub(START_Y)) * 30 / GH) as u8;
+                    [225 - grad, 229 - grad, 236 - grad, 255]
+                };
+                set(&mut out, x, y, shade);
+            } else if in_extrusion {
+                set(&mut out, x, y, [76, 80, 92, 255]);
+            } else if near(x, y) {
+                set(&mut out, x, y, [18, 20, 26, 255]);
+            }
+        }
+    }
+    (W as u32, H as u32, out)
+}
+
 fn fingerprint(width: u32, height: u32, pixels: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let bytes = width.to_le_bytes().into_iter().chain(height.to_le_bytes());

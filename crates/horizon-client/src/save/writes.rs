@@ -107,6 +107,12 @@ impl SaveDir {
                 .written(folder, batch.iter().map(|(key, _, _)| *key));
             #[cfg(target_arch = "wasm32")]
             {
+                let chunks = if folder == Folder::Region {
+                    batch.len()
+                } else {
+                    0
+                };
+                self.outstanding.chunks.fetch_add(chunks, Ordering::Relaxed);
                 if let Ok(mut q) = self.outstanding.wasm_queue.lock() {
                     q.push_back((folder, batch));
                 }
@@ -229,7 +235,8 @@ impl SaveDir {
             let Some((kind, batch)) = next else {
                 break;
             };
-            remaining = remaining.saturating_sub(batch.len());
+            let batch_len = batch.len();
+            remaining = remaining.saturating_sub(batch_len);
             write_batch(
                 &self.root,
                 &self.regions,
@@ -240,6 +247,9 @@ impl SaveDir {
                 kind,
                 &batch,
             );
+            if kind == Folder::Region {
+                self.outstanding.chunks.fetch_sub(batch_len, Ordering::Relaxed);
+            }
         }
         self.write_result()
     }
@@ -279,6 +289,17 @@ impl SaveDir {
             .lock()
             .map_err(|_| "writer poisoned")?;
         self.write_result()?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let queue_empty = self
+                .outstanding
+                .wasm_queue
+                .lock()
+                .map_err(|_| "writer poisoned")?
+                .is_empty();
+            return Ok(*count == 0 && queue_empty);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Ok(*count == 0)
     }
     fn write_result(&self) -> Result<()> {

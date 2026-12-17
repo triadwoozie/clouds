@@ -285,6 +285,16 @@ pub fn clouds_request_pause() {
     horizon_client::web_options::request_web_pause();
 }
 
+/// Live-update web options (username, render distance, creative mode) from the HTML UI.
+#[wasm_bindgen]
+pub fn clouds_update_options(
+    username: Option<String>,
+    render_distance: Option<u32>,
+    creative: Option<bool>,
+) {
+    horizon_client::web_options::update_options(username, render_distance, creative);
+}
+
 /// Start the Clouds game engine inside the browser.
 #[wasm_bindgen]
 pub async fn clouds_start(

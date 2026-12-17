@@ -777,24 +777,20 @@ fn prepare_patched_rust_src(target_dir: &Path) -> Result<PathBuf, String> {
     }
 
     let time_file = patched_root.join("library/std/src/sys/time/unsupported.rs");
-    fs::write(&time_file, TIME_UNSUPPORTED_RS)
-        .map_err(|e| format!("{}: {e}", time_file.display()))?;
+    write_if_changed(&time_file, TIME_UNSUPPORTED_RS)?;
 
     let fs_file = patched_root.join("library/std/src/sys/fs/unsupported.rs");
-    fs::write(&fs_file, FS_UNSUPPORTED_RS)
-        .map_err(|e| format!("{}: {e}", fs_file.display()))?;
+    write_if_changed(&fs_file, FS_UNSUPPORTED_RS)?;
 
     let paths_file = patched_root.join("library/std/src/sys/paths/unsupported.rs");
-    fs::write(&paths_file, PATHS_UNSUPPORTED_RS)
-        .map_err(|e| format!("{}: {e}", paths_file.display()))?;
+    write_if_changed(&paths_file, PATHS_UNSUPPORTED_RS)?;
 
     let scoped_src = stock_src.join("library/std/src/thread/scoped.rs");
     let scoped_dst = patched_root.join("library/std/src/thread/scoped.rs");
     let scoped_patched = patch_thread_scoped(
         &fs::read_to_string(&scoped_src).map_err(|e| format!("{}: {e}", scoped_src.display()))?,
     )?;
-    fs::write(&scoped_dst, scoped_patched)
-        .map_err(|e| format!("{}: {e}", scoped_dst.display()))?;
+    write_if_changed(&scoped_dst, &scoped_patched)?;
 
     let process_src = stock_src.join("library/std/src/sys/process/unsupported.rs");
     let process_dst = patched_root.join("library/std/src/sys/process/unsupported.rs");
@@ -804,8 +800,7 @@ fn prepare_patched_rust_src(target_dir: &Path) -> Result<PathBuf, String> {
         "pub fn getpid() -> u32 {\n    1\n}",
         "process/unsupported.rs",
     )?;
-    fs::write(&process_dst, process_patched)
-        .map_err(|e| format!("{}: {e}", process_dst.display()))?;
+    write_if_changed(&process_dst, &process_patched)?;
 
     let thread_src = stock_src.join("library/std/src/sys/thread/unsupported.rs");
     let thread_dst = patched_root.join("library/std/src/sys/thread/unsupported.rs");
@@ -815,11 +810,19 @@ fn prepare_patched_rust_src(target_dir: &Path) -> Result<PathBuf, String> {
         "pub fn sleep(_dur: Duration) {\n    // no-op on single-threaded wasm\n}",
         "thread/unsupported.rs",
     )?;
-    fs::write(&thread_dst, thread_patched)
-        .map_err(|e| format!("{}: {e}", thread_dst.display()))?;
+    write_if_changed(&thread_dst, &thread_patched)?;
 
-    fs::write(&marker, b"1\n").map_err(|e| format!("{}: {e}", marker.display()))?;
+    write_if_changed(&marker, "1\n")?;
     Ok(patched_root)
+}
+
+fn write_if_changed(path: &Path, content: &str) -> Result<(), String> {
+    if let Ok(existing) = fs::read_to_string(path)
+        && existing == content
+    {
+        return Ok(());
+    }
+    fs::write(path, content).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn patch_exact(src: &str, from: &str, to: &str, label: &str) -> Result<String, String> {
