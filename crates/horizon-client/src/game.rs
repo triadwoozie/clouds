@@ -2509,6 +2509,9 @@ struct Game<'a> {
     scope_scale: f32,
     /// Duration of the last frame in ticks (GUI easing).
     frame_ticks: f32,
+    /// Native Ok Zoomer-style zoom divisor (2x..10x) and current eased factor.
+    zoom_divisor: f32,
+    zoom_factor: f32,
     title: Option<Title>,
     /// Armor slots: head, chest, legs, feet.
     armor: [Option<ItemStack>; 4],
@@ -8852,6 +8855,12 @@ impl Game<'_> {
     /// `ChunkMap.saveChunksEagerly`: snapshot only while the tick and writer
     /// have room. NBT encoding, compression and durable writes stay on workers.
     fn save_chunks_eagerly(&mut self) {
+        // On wasm32, defer chunk serialization during live walking so main-thread
+        // frame times stay smooth; dirty chunks still flush on pause, save, or quit.
+        #[cfg(target_arch = "wasm32")]
+        if self.player.is_some() && !self.pause {
+            return;
+        }
         // No world open (`world_root` is set by `finish_open_world`): the save
         // is `Game::new`'s placeholder under the working directory.
         if self.remote.is_some()
@@ -10414,6 +10423,13 @@ impl Game<'_> {
                     // MouseHandler.onScroll: the hotbar (or the spectator
                     // menu) takes the wheel only when no screen is open; a
                     // book, lectern, sign or prompt drawn over gameplay is one.
+                    if self.hotbar_takes_wheel() && self.zoom_key_held() {
+                        if d != 0.0 {
+                            let factor = 1.15_f32.powf(d);
+                            self.zoom_divisor = (self.zoom_divisor * factor).clamp(2.0, 10.0);
+                        }
+                        return Ok(());
+                    }
                     if self.hotbar_takes_wheel()
                         && !self.native_wheel_event(d)
                         && let Some((wheel, (horizontal_steps, vertical_steps))) = self
@@ -11109,7 +11125,7 @@ impl Game<'_> {
                             if self.player.is_none() {
                                 horizon_threads::jobs::pump_jobs_budget(12, Duration::from_millis(12));
                             } else {
-                                horizon_threads::jobs::pump_jobs_budget(3, Duration::from_millis(4));
+                                horizon_threads::jobs::pump_jobs_budget(1, Duration::from_millis(2));
                             }
                         }
                         horizon_client::spans::time("update_world", || self.update_world());
@@ -11160,6 +11176,7 @@ impl Game<'_> {
                         }
                     }
                     self.extras_frame(elapsed);
+                    self.tick_native_zoom(elapsed);
                     self.extras_retry()?;
                     self.apply_mouse_look();
                     self.input_look(elapsed.as_secs_f32());
@@ -11167,6 +11184,15 @@ impl Game<'_> {
                     self.tick_world_icon();
                     #[cfg(target_arch = "wasm32")]
                     {
+                        if horizon_client::web_options::take_web_options_reload() {
+                            self.settings =
+                                horizon_client::settings::Settings::load(&Self::options_path());
+                            horizon_client::hud::GUI_SCALE.store(
+                                self.settings.gui_scale,
+                                std::sync::atomic::Ordering::Relaxed,
+                            );
+                            self.apply_settings();
+                        }
                         if horizon_client::web_options::take_web_options_dirty() {
                             if let Ok(lock) = horizon_client::web_options::PLAYER_NAME.read()
                                 && let Some(name) = lock.as_ref()
@@ -11198,6 +11224,16 @@ impl Game<'_> {
                             self.pending_wasm_apply_settings_at = None;
                             self.apply_settings();
                         }
+                        {
+                            static LAST_IN_WORLD: std::sync::atomic::AtomicBool =
+                                std::sync::atomic::AtomicBool::new(false);
+                            let in_world = self.title.is_none() && self.player.is_some();
+                            if LAST_IN_WORLD.swap(in_world, std::sync::atomic::Ordering::Relaxed)
+                                != in_world
+                            {
+                                horizon_client::web_options::notify_web_screen_state(in_world);
+                            }
+                        }
                         if horizon_client::web_options::take_web_save_request()
                             && self.title.is_none()
                             && self.remote.is_none()
@@ -11209,7 +11245,8 @@ impl Game<'_> {
                             if let Err(e) = self.save.flush() {
                                 log::warn!("Horizon: web save flush failed: {e}");
                             }
-                        } else {
+                            horizon_client::web_options::notify_web_save_complete();
+                        } else if self.player.is_none() || self.pause || self.keys.is_empty() {
                             let _ = self.save.pump_wasm_writes(1);
                         }
                         if horizon_client::web_options::take_web_pause_request()
@@ -11697,6 +11734,8 @@ impl<'a> Game<'a> {
             frame_clock: Default::default(),
             scope_scale: 0.5,
             frame_ticks: 0.0,
+            zoom_divisor: 4.0,
+            zoom_factor: 1.0,
             title: None,
             armor: [None, None, None, None],
             offhand: None,

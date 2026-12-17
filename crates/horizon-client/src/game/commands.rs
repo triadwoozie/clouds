@@ -595,7 +595,15 @@ impl Game<'_> {
     /// The name of the player the game acts for: a guest's own while their
     /// command or action runs (`Player.getName`).
     pub(super) fn acting_player_name(&self) -> &str {
-        self.lan_acting_name.as_deref().unwrap_or(PLAYER_NAME)
+        self.lan_acting_name
+            .as_deref()
+            .or_else(|| {
+                self.options
+                    .player_name
+                    .as_deref()
+                    .filter(|n| !n.trim().is_empty())
+            })
+            .unwrap_or(PLAYER_NAME)
     }
     /// Entity.getDisplayName.
     pub(super) fn target_name(&self, t: Target) -> Text {

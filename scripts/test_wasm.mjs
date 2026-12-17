@@ -261,18 +261,18 @@ async function main() {
       throw new Error('AudioContext is unavailable in browser');
     }
 
-    // Boot directly into world ("New World") so world creation, rendering, and saving are exercised end-to-end
+    // Boot directly into world ("New World", with spaces) so world creation, rendering, and saving are exercised end-to-end
     await cdp.eval(`(() => {
-      const raw = localStorage.getItem('clouds_config_v1');
+      const raw = localStorage.getItem('clouds_settings_v1');
       const cfg = raw ? JSON.parse(raw) : {};
       cfg.bootToTitle = false;
-      cfg.worldName = 'TestWorld';
-      localStorage.setItem('clouds_config_v1', JSON.stringify(cfg));
+      cfg.worldName = 'New World';
+      localStorage.setItem('clouds_settings_v1', JSON.stringify(cfg));
       window.CloudsWeb.config.bootToTitle = false;
-      window.CloudsWeb.config.worldName = 'TestWorld';
+      window.CloudsWeb.config.worldName = 'New World';
     })()`);
 
-    console.log('[test_wasm] Launching game into TestWorld...');
+    console.log('[test_wasm] Launching game into "New World"...');
     await cdp.eval(`document.getElementById('btn-play-clouds').click()`);
 
     await waitUntil(
@@ -308,16 +308,33 @@ async function main() {
     })`);
     console.log(`[test_wasm] Rendered ${rAFCount} animation frames cleanly.`);
 
-    // Trigger explicit save + VFS sync and verify > 0 saved files exist
+    // Verify guiScale:3 default is seeded into options.txt
+    const optsTxt = await cdp.eval(`window.CloudsWeb.getMergedOptionsTxt()`);
+    if (!optsTxt.includes('guiScale:3')) {
+      throw new Error(`Expected guiScale:3 in initial options.txt, got:\n${optsTxt}`);
+    }
+    console.log('[test_wasm] Verified default guiScale:3 in options.txt.');
+
+    // Move player forward briefly with W so position changes before saving
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 });
+    await sleep(600);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 });
+
+    // Trigger explicit save + VFS sync and verify > 0 saved files exist (including players/data/*.dat)
     await cdp.eval(`window.CloudsWeb.requestSave()`);
     await sleep(500);
     await cdp.eval(`window.CloudsWeb.syncVfs()`);
-    const savedFiles = await cdp.eval(`window.CloudsWeb.listFiles('saves/TestWorld')`);
+    const savedFiles = await cdp.eval(`window.CloudsWeb.listFiles('saves/New World')`);
     const realFiles = (savedFiles || []).filter((p) => !p.endsWith('/.clouds_world'));
-    console.log(`[test_wasm] Saved files in saves/TestWorld (${realFiles.length}):`, realFiles.slice(0, 10));
+    console.log(`[test_wasm] Saved files in saves/New World (${realFiles.length}):`, realFiles.slice(0, 10));
     if (realFiles.length === 0) {
-      throw new Error('Expected > 0 saved files in saves/TestWorld after save + syncVfs, got 0');
+      throw new Error('Expected > 0 saved files in saves/New World after save + syncVfs, got 0');
     }
+    const playerDataFiles = realFiles.filter((p) => p.includes('/players/data/') && p.endsWith('.dat'));
+    if (playerDataFiles.length === 0) {
+      throw new Error('Expected players/data/<uuid>.dat in saves/New World');
+    }
+    console.log(`[test_wasm] Verified playerdata file saved: ${playerDataFiles[0]}`);
 
     // Trigger Pause -> click "Save and Quit to Title" and assert #quit-modal does NOT appear
     console.log('[test_wasm] Opening pause menu and clicking Save and Quit to Title...');
@@ -343,8 +360,47 @@ async function main() {
     await sleep(800);
     const worldListText = await cdp.eval(`document.getElementById('world-list')?.innerText || ''`);
     console.log('[test_wasm] World list after reload:', worldListText.replace(/\n/g, ' | '));
-    if (!worldListText.includes('TestWorld') || /\b0 files\b/.test(worldListText)) {
-      throw new Error(`Expected TestWorld with > 0 files after reload, got: ${worldListText}`);
+    if (!worldListText.includes('New World') || /\b0 files\b/.test(worldListText)) {
+      throw new Error(`Expected New World with > 0 files after reload, got: ${worldListText}`);
+    }
+
+    // Verify exporting "New World" builds a non-empty zip containing level.dat
+    const exportedZipLen = await cdp.eval(`(async () => {
+      const files = (await window.CloudsWeb.listFiles('saves/New World')).filter((p) => !p.endsWith('/.clouds_world'));
+      const zipObj = {};
+      for (const p of files) {
+        zipObj[p.slice('saves/New World/'.length)] = await window.CloudsWeb.readFile(p);
+      }
+      if (!zipObj['level.dat']) return 0;
+      const zipped = window.fflate.zipSync(zipObj, { level: 6 });
+      return zipped.byteLength;
+    })()`);
+    console.log(`[test_wasm] Exported "New World" zip size: ${exportedZipLen} bytes`);
+    if (!exportedZipLen || exportedZipLen <= 0) {
+      throw new Error('Expected non-empty exported .zip containing level.dat');
+    }
+
+    // Verify Offline Account Switcher + clouds_settings_v1 persistence
+    await cdp.eval(`(() => {
+      document.getElementById('tab-accounts').click();
+      const inp = document.getElementById('input-add-account');
+      inp.value = 'TestPlayer2';
+      document.getElementById('btn-add-account').click();
+    })()`);
+    const persisted = await cdp.eval(`JSON.parse(localStorage.getItem('clouds_settings_v1') || '{}')`);
+    if (persisted.username !== 'TestPlayer2' || !Array.isArray(persisted.accounts) || !persisted.accounts.includes('TestPlayer2')) {
+      throw new Error(`Account switcher did not persist TestPlayer2 in clouds_settings_v1: ${JSON.stringify(persisted)}`);
+    }
+    console.log('[test_wasm] Offline account switcher persisted TestPlayer2 cleanly.');
+
+    // Verify hotbar 1-9 and drop keybinds are rendered in Settings -> Keybinds
+    const keybindCount = await cdp.eval(`(() => {
+      document.getElementById('tab-general').click();
+      return document.getElementById('keybind-list')?.children.length || 0;
+    })()`);
+    console.log(`[test_wasm] Settings -> Keybinds entries: ${keybindCount}`);
+    if (keybindCount < 21) {
+      throw new Error(`Expected >= 21 keybinds (including hotbar 1-9, drop, zoom), got ${keybindCount}`);
     }
 
     if (exceptions.length > 0) {

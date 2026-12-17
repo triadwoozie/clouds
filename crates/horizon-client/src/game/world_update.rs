@@ -394,7 +394,8 @@ impl Game<'_> {
                     let size = ((mesh.solid.len() + mesh.translucent.len())
                         * std::mem::size_of::<horizon_client::mesher::TerrainVertex>())
                         as u64;
-                    if (limit > 0 && count >= limit)
+                    if (cfg!(target_arch = "wasm32") && count >= 2)
+                        || (limit > 0 && count >= limit)
                         || (budget > 0 && bytes > 0 && bytes + size > budget)
                     {
                         break;

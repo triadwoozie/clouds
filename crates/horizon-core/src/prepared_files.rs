@@ -81,7 +81,16 @@ static VFS_DIRTY: std::sync::LazyLock<Mutex<std::collections::BTreeSet<String>>>
     std::sync::LazyLock::new(|| Mutex::new(std::collections::BTreeSet::new()));
 
 fn norm_vfs_path(path: &str) -> String {
-    path.trim_start_matches('.').trim_start_matches('/').replace('\\', "/")
+    let mut norm = path.trim_start_matches('.').trim_start_matches('/').replace('\\', "/");
+    // Normalize `.local/horizon-client/<version>/saves/<rest>` -> `saves/<rest>` so
+    // SaveDir, WorldRequest, and browser OPFS/IndexedDB always agree on world save paths.
+    if let Some(after_prefix) = norm.strip_prefix("local/horizon-client/")
+        && let Some(slash) = after_prefix.find('/')
+        && let Some(rest) = after_prefix[slash + 1..].strip_prefix("saves/")
+    {
+        norm = format!("saves/{rest}");
+    }
+    norm
 }
 
 fn mark_vfs_dirty(norm: String) {
@@ -221,6 +230,35 @@ pub fn vfs_take_dirty() -> Vec<String> {
 
 pub fn vfs_clear_dirty() {
     VFS_DIRTY.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
+/// List all saved world folders and their file counts directly from the in-memory VFS.
+pub fn vfs_list_saves() -> Vec<(String, usize)> {
+    let lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for key in lock.keys() {
+        let Some(rest) = key.strip_prefix("saves/") else {
+            continue;
+        };
+        let Some((world, _)) = rest.split_once('/') else {
+            continue;
+        };
+        if world.is_empty() || key.ends_with("/.clouds_world") {
+            continue;
+        }
+        *counts.entry(world.to_owned()).or_insert(0) += 1;
+    }
+    counts.into_iter().collect()
+}
+
+/// List all normalized VFS file paths starting with `prefix`.
+pub fn vfs_list_prefix(prefix: &str) -> Vec<String> {
+    let norm = norm_vfs_path(prefix);
+    let lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
+    lock.keys()
+        .filter(|k| k.starts_with(&norm) && !k.ends_with("/.clouds_world"))
+        .cloned()
+        .collect()
 }
 
 pub fn vfs_read(path: &Path) -> Option<Vec<u8>> {

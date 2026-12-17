@@ -228,12 +228,16 @@ impl Game<'_> {
                 }
                 if save.quit {
                     self.saved_for_exit = true;
+                    #[cfg(target_arch = "wasm32")]
+                    horizon_client::web_options::notify_web_save_complete();
                     Ok(true)
                 } else {
                     if save.close && self.title.is_none() {
                         self.finish_perf();
                         self.finish_close_world()?;
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    horizon_client::web_options::notify_web_save_complete();
                     self.clock.reset();
                     self.previous = Instant::now();
                     Ok(false)

@@ -29,11 +29,11 @@
 
   /* Concentric Radius Scale */
   --radius-inner: 4px;
-  --radius-element: 8px;
-  --radius-container: 12px;
-  --radius-modal: 16px;
-  --radius-page: 28px;
-  --radius-full: 9999px;
+  --radius-element: 4px;
+  --radius-container: 4px;
+  --radius-modal: 4px;
+  --radius-page: 4px;
+  --radius-full: 4px;
 
   /* Control Heights (Rhythm: sm 28 / md 32 / lg 36) */
   --control-sm: 28px;
@@ -50,50 +50,61 @@
   --text-xl: 24px;
   --text-2xl: 28px;
 
-  /* Tinted Dark Neutrals (Minecraft Deepslate & Stone palette) */
-  --color-bg-body: #111315;
-  --color-bg-surface: #1a1d21;
-  --color-bg-elevated: #22262b;
-  --color-bg-muted: #262b31;
-  --color-bg-inverted: #edeae4;
+  /* Muted Nord x One Dark Palette (Outer Web UI Only) */
+  --nord-polar-0: #282c34;
+  --nord-polar-1: #2e3440;
+  --nord-polar-2: #4c566a;
+  --nord-snow-0: #d8dee9;
+  --nord-muted: #8892a4;
+  --nord-frost-2: #81a1c1;
+  --nord-frost-3: #5e81ac;
+  --nord-green: #a3be8c;
+  --nord-red: #bf616a;
 
-  /* Text Tokens (WCAG AA >= 4.5:1) */
-  --color-text-primary: #f2efe9;
-  --color-text-secondary: #b5b2a8;
-  --color-text-muted: #848177;
-  --color-text-disabled: #595750;
-  --color-text-on-accent: #091808;
-  --color-text-on-inverted: #111315;
+  /* Tinted Acrylic Surfaces */
+  --color-bg-body: #1e222a;
+  --color-bg-surface: rgba(40, 44, 52, 0.78);
+  --color-bg-elevated: rgba(46, 52, 64, 0.82);
+  --color-bg-muted: rgba(46, 52, 64, 0.82);
+  --color-bg-inverted: rgba(46, 52, 64, 0.90);
 
-  /* Brand Accent (Minecraft Grass / Emerald Green) */
-  --color-accent: #52b749;
-  --color-accent-hover: #66cc5c;
-  --color-accent-muted: rgba(82, 183, 73, 0.16);
+  /* Text Tokens */
+  --color-text-primary: #d8dee9;
+  --color-text-secondary: #b0b8c8;
+  --color-text-muted: #8892a4;
+  --color-text-disabled: rgba(136, 146, 164, 0.45);
+  --color-text-on-accent: #eceff4;
+  --color-text-on-inverted: #d8dee9;
+
+  /* Brand Accent */
+  --color-accent: #5e81ac;
+  --color-accent-hover: #81a1c1;
+  --color-accent-muted: rgba(94, 129, 172, 0.22);
 
   /* Alpha Interaction Overlays */
-  --color-overlay-hover: rgba(242, 239, 233, 0.08);
-  --color-overlay-pressed: rgba(242, 239, 233, 0.14);
-  --color-track: rgba(242, 239, 233, 0.12);
+  --color-overlay-hover: rgba(129, 161, 193, 0.14);
+  --color-overlay-pressed: rgba(129, 161, 193, 0.24);
+  --color-track: rgba(76, 86, 106, 0.45);
 
   /* Borders */
-  --color-border-subtle: rgba(242, 239, 233, 0.09);
-  --color-border-default: rgba(242, 239, 233, 0.15);
-  --color-border-emphasized: rgba(242, 239, 233, 0.28);
+  --color-border-subtle: rgba(76, 86, 106, 0.45);
+  --color-border-default: rgba(76, 86, 106, 0.45);
+  --color-border-emphasized: rgba(129, 161, 193, 0.65);
 
-  /* Semantic Status Tokens (Emerald, Gold, Redstone) */
-  --color-success: #55d655;
-  --color-success-muted: rgba(85, 214, 85, 0.15);
-  --color-warning: #ffaa00;
-  --color-warning-muted: rgba(255, 170, 0, 0.15);
-  --color-error: #ff5555;
-  --color-error-muted: rgba(255, 85, 85, 0.15);
+  /* Semantic Status Tokens */
+  --color-success: #a3be8c;
+  --color-success-muted: rgba(163, 190, 140, 0.20);
+  --color-warning: #ebcb8b;
+  --color-warning-muted: rgba(235, 203, 139, 0.18);
+  --color-error: #bf616a;
+  --color-error-muted: rgba(191, 97, 106, 0.20);
 
   /* Shadows & Inset Rings */
-  --shadow-low: 0 2px 8px rgba(3, 6, 12, 0.36);
-  --shadow-med: 0 8px 24px rgba(3, 6, 12, 0.48);
-  --shadow-high: 0 20px 48px rgba(3, 6, 12, 0.64);
+  --shadow-low: 0 2px 8px rgba(15, 18, 24, 0.42);
+  --shadow-med: 0 8px 24px rgba(15, 18, 24, 0.54);
+  --shadow-high: 0 20px 48px rgba(15, 18, 24, 0.68);
   --shadow-inset-hover: inset 0 0 0 1px var(--color-border-emphasized);
-  --shadow-inset-focus: inset 0 0 0 1px var(--color-accent);
+  --shadow-inset-focus: inset 0 0 0 1px #81a1c1;
 
   /* Semantic Z-Index Tiers */
   --z-base: 0;
@@ -103,10 +114,10 @@
   --z-modal: 40;
   --z-toast: 50;
 
-  /* Motion */
+  /* Motion (150ms, opacity/transform only) */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --duration-fast: 175ms;
-  --duration-med: 320ms;
+  --duration-fast: 150ms;
+  --duration-med: 150ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -392,13 +403,16 @@ body.pointer-locked .hud-bar {
   max-height: calc(100vh - 32px);
   overflow-y: auto;
   background: var(--color-bg-surface);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-modal); /* 16px outer */
-  padding: var(--space-2); /* 8px gap -> inner cards use 8px concentric radius */
+  border-radius: 4px;
+  padding: var(--space-2);
   box-shadow: var(--shadow-high);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  transition: opacity var(--duration-med) var(--ease-standard), transform var(--duration-med) var(--ease-standard);
 }
 
 .modal-card--wide {
@@ -437,8 +451,10 @@ body.pointer-locked .hud-bar {
 /* Surface Panels (Concentric inside 16px modal with 8px pad -> 8px radius) */
 .surface-panel {
   background: var(--color-bg-muted);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-element);
+  border-radius: 4px;
   padding: var(--space-4);
 }
 
@@ -737,14 +753,16 @@ body.pointer-locked .hud-bar {
   width: min(520px, calc(100vw - 32px));
   max-height: 240px;
   z-index: var(--z-sticky);
-  background: rgba(17, 19, 21, 0.94);
-  backdrop-filter: blur(12px);
+  background: var(--color-bg-surface);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-container);
+  border-radius: 4px;
   box-shadow: var(--shadow-med);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
 .log-drawer__header {
@@ -789,11 +807,15 @@ body.pointer-locked .hud-bar {
 .toast {
   padding: var(--space-2) var(--space-4);
   background: var(--color-bg-inverted);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   color: var(--color-text-on-inverted);
-  border-radius: var(--radius-element);
+  border: 1px solid var(--color-border-default);
+  border-radius: 4px;
   font-size: var(--text-xs);
   font-weight: 600;
   box-shadow: var(--shadow-med);
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 
 .row-between {
@@ -939,18 +961,14 @@ body.pointer-locked .hud-bar {
 
       <div class="modal-body">
         <div class="segmented" role="tablist" aria-label="Options sections">
-          <button type="button" class="segmented__btn" role="tab" id="tab-general" aria-selected="true" aria-controls="panel-general">General</button>
-          <button type="button" class="segmented__btn" role="tab" id="tab-worlds" aria-selected="false" aria-controls="panel-worlds">World Saves</button>
-          <button type="button" class="segmented__btn" role="tab" id="tab-storage" aria-selected="false" aria-controls="panel-storage">Storage &amp; Data</button>
+          <button type="button" class="segmented__btn" role="tab" id="tab-accounts" aria-selected="false" aria-controls="panel-accounts">Accounts</button>
+          <button type="button" class="segmented__btn" role="tab" id="tab-worlds" aria-selected="false" aria-controls="panel-worlds">Worlds</button>
+          <button type="button" class="segmented__btn" role="tab" id="tab-general" aria-selected="true" aria-controls="panel-general">Settings</button>
+          <button type="button" class="segmented__btn" role="tab" id="tab-storage" aria-selected="false" aria-controls="panel-storage">Storage</button>
         </div>
 
-        <!-- General Settings Panel -->
+        <!-- Settings Panel (Web launch options + Keybinds & Accessibility synced with options.txt) -->
         <section id="panel-general" class="field-stack" role="tabpanel" aria-labelledby="tab-general">
-          <div class="field">
-            <label for="input-username" class="field__label">Player Name</label>
-            <input type="text" id="input-username" class="input-text" maxlength="24" placeholder="CloudWalker" />
-          </div>
-
           <div class="field">
             <div class="field__header">
               <label for="input-render-distance" class="field__label">Render Distance</label>
@@ -962,7 +980,7 @@ body.pointer-locked .hud-bar {
           <div class="toggle-row">
             <div>
               <div style="font-weight: 500;">Creative Mode</div>
-              <div class="modal-subtitle" style="font-size: var(--text-xs);">Unlimited blocks and flight enabled</div>
+              <div class="modal-subtitle" style="font-size: var(--text-xs);">Unlimited blocks and flight when launching directly</div>
             </div>
             <button type="button" id="toggle-creative" class="toggle-switch" role="switch" aria-checked="false" aria-label="Toggle Creative Mode"></button>
           </div>
@@ -970,19 +988,84 @@ body.pointer-locked .hud-bar {
           <div class="toggle-row">
             <div>
               <div style="font-weight: 500;">Title Screen First</div>
-              <div class="modal-subtitle" style="font-size: var(--text-xs);">Open authentic Minecraft Java Edition title screen with singleplayer and settings menus</div>
+              <div class="modal-subtitle" style="font-size: var(--text-xs);">Open Minecraft title screen with Singleplayer and Options menus</div>
             </div>
             <button type="button" id="toggle-boot-title" class="toggle-switch" role="switch" aria-checked="true" aria-label="Toggle Title Screen First"></button>
           </div>
+
+          <div class="surface-panel" style="padding: var(--space-3);">
+            <div class="row-between" style="margin-bottom: var(--space-2);">
+              <span style="font-weight: 600;">Keybinds</span>
+              <button type="button" id="btn-reset-keybinds" class="btn btn--ghost btn--sm">Reset Keybinds</button>
+            </div>
+            <div id="keybind-list" class="field-stack" style="gap: 6px;"></div>
+          </div>
+
+          <div class="surface-panel" style="padding: var(--space-3);">
+            <div style="font-weight: 600; margin-bottom: var(--space-2);">Accessibility</div>
+            <div class="field-stack" style="gap: 8px;">
+              <div class="field">
+                <div class="field__header">
+                  <label for="input-text-bg-opacity" class="field__label">Text Background Opacity</label>
+                  <span id="text-bg-opacity-val" class="field__value">50%</span>
+                </div>
+                <input type="range" id="input-text-bg-opacity" class="input-range" min="0" max="100" step="5" value="50" />
+              </div>
+              <div class="field">
+                <div class="field__header">
+                  <label for="input-screen-effect-scale" class="field__label">Distortion Effects</label>
+                  <span id="screen-effect-scale-val" class="field__value">100%</span>
+                </div>
+                <input type="range" id="input-screen-effect-scale" class="input-range" min="0" max="100" step="5" value="100" />
+              </div>
+              <div class="field">
+                <div class="field__header">
+                  <label for="input-fov-effect-scale" class="field__label">FOV Effects</label>
+                  <span id="fov-effect-scale-val" class="field__value">100%</span>
+                </div>
+                <input type="range" id="input-fov-effect-scale" class="input-range" min="0" max="100" step="5" value="100" />
+              </div>
+              <div class="toggle-row">
+                <span style="font-weight: 500;">Show Subtitles</span>
+                <button type="button" id="toggle-subtitles" class="toggle-switch" role="switch" aria-checked="false"></button>
+              </div>
+              <div class="toggle-row">
+                <span style="font-weight: 500;">View Bobbing</span>
+                <button type="button" id="toggle-bob-view" class="toggle-switch" role="switch" aria-checked="true"></button>
+              </div>
+              <div class="toggle-row">
+                <span style="font-weight: 500;">Auto-Jump</span>
+                <button type="button" id="toggle-auto-jump" class="toggle-switch" role="switch" aria-checked="false"></button>
+              </div>
+              <div class="toggle-row">
+                <span style="font-weight: 500;">Sprint Toggle</span>
+                <button type="button" id="toggle-sprint-toggle" class="toggle-switch" role="switch" aria-checked="false"></button>
+              </div>
+              <div class="toggle-row">
+                <span style="font-weight: 500;">Sneak Toggle</span>
+                <button type="button" id="toggle-crouch-toggle" class="toggle-switch" role="switch" aria-checked="false"></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Offline Accounts Switcher Panel (IAS-style) -->
+        <section id="panel-accounts" class="field-stack" role="tabpanel" aria-labelledby="tab-accounts" hidden>
+          <div class="surface-panel">
+            <div style="font-weight: 600; margin-bottom: 4px;">Offline Account Switcher</div>
+            <div id="active-account-summary" class="modal-subtitle" style="font-size: var(--text-xs);">Active: CloudWalker</div>
+          </div>
+          <div class="row-actions">
+            <input type="text" id="input-add-account" class="input-text" maxlength="16" placeholder="Offline username (1-16 chars)…" style="flex: 1; min-width: 160px;" />
+            <button type="button" id="btn-add-account" class="btn btn--primary btn--lg">Add Account</button>
+          </div>
+          <div id="account-list" class="world-list" aria-live="polite"></div>
         </section>
 
         <!-- Worlds Management Panel -->
         <section id="panel-worlds" class="field-stack" role="tabpanel" aria-labelledby="tab-worlds" hidden>
           <div class="row-between">
-            <div class="row-actions" style="flex: 1;">
-              <input type="text" id="input-new-world" class="input-text" placeholder="New world name…" style="flex: 1; min-width: 140px;" />
-              <button type="button" id="btn-create-world" class="btn btn--primary btn--lg">Create</button>
-            </div>
+            <span class="modal-subtitle" style="margin: 0; font-size: var(--text-xs);">Create worlds in-game via Singleplayer → Create New World.</span>
             <button type="button" id="btn-import-world" class="btn btn--secondary btn--lg">Import .zip</button>
             <input type="file" id="world-import-picker" accept=".zip,application/zip" hidden />
           </div>
@@ -993,10 +1076,21 @@ body.pointer-locked .hud-bar {
         <!-- Storage Management Panel -->
         <section id="panel-storage" class="field-stack" role="tabpanel" aria-labelledby="tab-storage" hidden>
           <div class="surface-panel">
-            <div style="font-weight: 600; margin-bottom: var(--space-1);">Device Storage</div>
+            <div style="font-weight: 600; margin-bottom: var(--space-1);">Device Storage &amp; Save Diagnostics</div>
             <div class="modal-subtitle" id="storage-engine-info">Storage: Browser Files</div>
             <div class="modal-subtitle" id="storage-usage-info" style="margin-top: 4px;">Space used: Calculating...</div>
             <div class="modal-subtitle" id="storage-counts-info" style="margin-top: 4px;">Game files: 0 | World saves: 0</div>
+            <div class="modal-subtitle" id="storage-save-diag" style="margin-top: 4px;">Saved keys: 0 | Last flush: Not flushed yet</div>
+          </div>
+
+          <div class="field" style="margin-top: var(--space-3);">
+            <div style="font-weight: 500;">Reset Settings &amp; Keybinds</div>
+            <p class="modal-subtitle" style="font-size: var(--text-xs); margin-top: 2px;">
+              Restores default web settings, keybinds, and accessibility options without touching worlds or assets.
+            </p>
+            <div style="margin-top: var(--space-2);">
+              <button type="button" id="btn-reset-settings" class="btn btn--secondary">Reset Defaults</button>
+            </div>
           </div>
 
           <div class="field" style="margin-top: var(--space-3);">
@@ -1129,10 +1223,16 @@ body.pointer-locked .hud-bar {
     }
 
     _normPath(path) {
-      return String(path || '')
+      let norm = String(path || '')
         .replace(/\\/g, '/')
+        .replace(/^\.?\//, '')
         .replace(/^\/+/, '')
         .replace(/\/+/g, '/');
+      const m = norm.match(/^\.?local\/horizon-client\/[^/]+\/saves\/(.*)$/);
+      if (m) {
+        norm = `saves/${m[1]}`;
+      }
+      return norm;
     }
 
     async _getOPFSDir(parts, create = false) {
@@ -1338,20 +1438,39 @@ body.pointer-locked .hud-bar {
     logDrawer: document.getElementById('log-drawer'),
     logBody: document.getElementById('log-body'),
     toastContainer: document.getElementById('toast-container'),
-    inputUsername: document.getElementById('input-username'),
     inputRenderDistance: document.getElementById('input-render-distance'),
     renderDistanceVal: document.getElementById('render-distance-val'),
     toggleCreative: document.getElementById('toggle-creative'),
     toggleBootTitle: document.getElementById('toggle-boot-title'),
-    inputNewWorld: document.getElementById('input-new-world'),
+    keybindList: document.getElementById('keybind-list'),
+    btnResetKeybinds: document.getElementById('btn-reset-keybinds'),
+    inputTextBgOpacity: document.getElementById('input-text-bg-opacity'),
+    textBgOpacityVal: document.getElementById('text-bg-opacity-val'),
+    inputScreenEffectScale: document.getElementById('input-screen-effect-scale'),
+    screenEffectScaleVal: document.getElementById('screen-effect-scale-val'),
+    inputFovEffectScale: document.getElementById('input-fov-effect-scale'),
+    fovEffectScaleVal: document.getElementById('fov-effect-scale-val'),
+    toggleSubtitles: document.getElementById('toggle-subtitles'),
+    toggleBobView: document.getElementById('toggle-bob-view'),
+    toggleAutoJump: document.getElementById('toggle-auto-jump'),
+    toggleSprintToggle: document.getElementById('toggle-sprint-toggle'),
+    toggleCrouchToggle: document.getElementById('toggle-crouch-toggle'),
+    storageSaveDiag: document.getElementById('storage-save-diag'),
+    btnResetSettings: document.getElementById('btn-reset-settings'),
     worldList: document.getElementById('world-list'),
     worldImportPicker: document.getElementById('world-import-picker'),
     tabGeneral: document.getElementById('tab-general'),
+    tabAccounts: document.getElementById('tab-accounts'),
     tabWorlds: document.getElementById('tab-worlds'),
     tabStorage: document.getElementById('tab-storage'),
     panelGeneral: document.getElementById('panel-general'),
+    panelAccounts: document.getElementById('panel-accounts'),
     panelWorlds: document.getElementById('panel-worlds'),
     panelStorage: document.getElementById('panel-storage'),
+    activeAccountSummary: document.getElementById('active-account-summary'),
+    inputAddAccount: document.getElementById('input-add-account'),
+    btnAddAccount: document.getElementById('btn-add-account'),
+    accountList: document.getElementById('account-list'),
     storageEngineInfo: document.getElementById('storage-engine-info'),
     storageUsageInfo: document.getElementById('storage-usage-info'),
     storageCountsInfo: document.getElementById('storage-counts-info'),
@@ -1361,34 +1480,213 @@ body.pointer-locked .hud-bar {
     btnFullscreen: document.getElementById('btn-fullscreen'),
   };
 
+  const SETTINGS_KEY = 'clouds_settings_v1';
+  const LEGACY_CONFIG_KEY = 'clouds_config_v1';
   let engineStarted = false;
+  let inWorld = false;
+  let pendingAccountSwitch = null;
   let audioCtx = null;
   let wasPointerLocked = false;
 
   const isMobile = window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints || 0) > 0;
 
+  const DEFAULT_KEYBINDS = {
+    'key.zoom': 'key.keyboard.c',
+    'key.forward': 'key.keyboard.w',
+    'key.left': 'key.keyboard.a',
+    'key.back': 'key.keyboard.s',
+    'key.right': 'key.keyboard.d',
+    'key.jump': 'key.keyboard.space',
+    'key.sprint': 'key.keyboard.left.control',
+    'key.sneak': 'key.keyboard.left.shift',
+    'key.inventory': 'key.keyboard.e',
+    'key.drop': 'key.keyboard.q',
+    'key.chat': 'key.keyboard.t',
+    'key.togglePerspective': 'key.keyboard.f5',
+    'key.hotbar.1': 'key.keyboard.1',
+    'key.hotbar.2': 'key.keyboard.2',
+    'key.hotbar.3': 'key.keyboard.3',
+    'key.hotbar.4': 'key.keyboard.4',
+    'key.hotbar.5': 'key.keyboard.5',
+    'key.hotbar.6': 'key.keyboard.6',
+    'key.hotbar.7': 'key.keyboard.7',
+    'key.hotbar.8': 'key.keyboard.8',
+    'key.hotbar.9': 'key.keyboard.9',
+  };
+
+  const KEYBIND_LABELS = {
+    'key.zoom': 'Zoom (Ok Zoomer)',
+    'key.forward': 'Walk Forwards',
+    'key.left': 'Strafe Left',
+    'key.back': 'Walk Backwards',
+    'key.right': 'Strafe Right',
+    'key.jump': 'Jump',
+    'key.sprint': 'Sprint',
+    'key.sneak': 'Sneak',
+    'key.inventory': 'Open Inventory',
+    'key.drop': 'Drop Item',
+    'key.chat': 'Open Chat',
+    'key.togglePerspective': 'Toggle Perspective',
+    'key.hotbar.1': 'Hotbar Slot 1',
+    'key.hotbar.2': 'Hotbar Slot 2',
+    'key.hotbar.3': 'Hotbar Slot 3',
+    'key.hotbar.4': 'Hotbar Slot 4',
+    'key.hotbar.5': 'Hotbar Slot 5',
+    'key.hotbar.6': 'Hotbar Slot 6',
+    'key.hotbar.7': 'Hotbar Slot 7',
+    'key.hotbar.8': 'Hotbar Slot 8',
+    'key.hotbar.9': 'Hotbar Slot 9',
+  };
+
   const defaultConfig = {
     username: 'CloudWalker',
+    accounts: ['CloudWalker'],
     renderDistance: isMobile ? 8 : 12,
     worldName: 'New World',
     creative: false,
     bootToTitle: true,
+    guiScale: 3,
+    showSubtitles: false,
+    textBackgroundOpacity: 0.5,
+    screenEffectScale: 1.0,
+    fovEffectScale: 1.0,
+    bobView: true,
+    autoJump: false,
+    toggleSprint: false,
+    toggleCrouch: false,
+    keybinds: { ...DEFAULT_KEYBINDS },
+    optionsTxt: '',
   };
+
+  let lastFlushStats = { keys: 0, time: 'Not flushed yet' };
+
+  function isValidOfflineUsername(name) {
+    return typeof name === 'string' && /^[A-Za-z0-9_]{1,16}$/.test(name);
+  }
+
+  // Deterministic Minecraft v3 offline UUID: MD5("OfflinePlayer:" + username)
+  function offlineUuid(name) {
+    const str = `OfflinePlayer:${name}`;
+    const bytes = new TextEncoder().encode(str);
+    const bitLen = bytes.length * 8;
+    const paddedLen = (((bytes.length + 8) >> 6) + 1) * 64;
+    const msg = new Uint8Array(paddedLen);
+    msg.set(bytes);
+    msg[bytes.length] = 0x80;
+    const view = new DataView(msg.buffer);
+    view.setUint32(paddedLen - 8, bitLen >>> 0, true);
+    view.setUint32(paddedLen - 4, Math.floor(bitLen / 0x100000000), true);
+
+    const s = [
+      7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0);
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    for (let off = 0; off < paddedLen; off += 64) {
+      const M = Array.from({ length: 16 }, (_, j) => view.getUint32(off + j * 4, true));
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | ((~B) & D); g = i; }
+        else if (i < 32) { F = (D & B) | ((~D) & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | (~D)); g = (7 * i) % 16; }
+        F = (F + A + K[i] + M[g]) >>> 0;
+        A = D; D = C; C = B;
+        B = (B + ((F << s[i]) | (F >>> (32 - s[i])))) >>> 0;
+      }
+      a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+    }
+    const out = new Uint8Array(16);
+    const outView = new DataView(out.buffer);
+    outView.setUint32(0, a0, true); outView.setUint32(4, b0, true);
+    outView.setUint32(8, c0, true); outView.setUint32(12, d0, true);
+    out[6] = (out[6] & 0x0f) | 0x30;
+    out[8] = (out[8] & 0x3f) | 0x80;
+    const hex = Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
 
   function loadConfig() {
     try {
-      const raw = localStorage.getItem(CONFIG_KEY);
+      const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem(LEGACY_CONFIG_KEY);
       if (raw) {
-        return { ...defaultConfig, ...JSON.parse(raw) };
+        const parsed = { ...defaultConfig, ...JSON.parse(raw) };
+        parsed.keybinds = { ...DEFAULT_KEYBINDS, ...(parsed.keybinds || {}) };
+        if (!Array.isArray(parsed.accounts) || parsed.accounts.length === 0) {
+          parsed.accounts = [parsed.username || 'CloudWalker'];
+        }
+        if (!parsed.accounts.includes(parsed.username)) {
+          parsed.accounts.unshift(parsed.username);
+        }
+        return parsed;
       }
     } catch (_) {}
-    return { ...defaultConfig };
+    return { ...defaultConfig, keybinds: { ...DEFAULT_KEYBINDS } };
   }
 
   function saveConfig(cfg) {
     try {
-      localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg));
     } catch (_) {}
+  }
+
+  function mergeOptionsTxt(existingTxt, cfg) {
+    const lines = String(existingTxt || '').split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const map = new Map();
+    for (const line of lines) {
+      const idx = line.indexOf(':');
+      if (idx > 0) map.set(line.slice(0, idx), line.slice(idx + 1));
+    }
+    map.set('renderDistance', String(cfg.renderDistance));
+    map.set('guiScale', String(cfg.guiScale ?? 3));
+    map.set('showSubtitles', String(Boolean(cfg.showSubtitles)));
+    map.set('textBackgroundOpacity', Number(cfg.textBackgroundOpacity ?? 0.5).toFixed(2));
+    map.set('screenEffectScale', Number(cfg.screenEffectScale ?? 1.0).toFixed(2));
+    map.set('fovEffectScale', Number(cfg.fovEffectScale ?? 1.0).toFixed(2));
+    map.set('bobView', String(cfg.bobView !== false));
+    map.set('autoJump', String(Boolean(cfg.autoJump)));
+    map.set('toggleSprint', String(Boolean(cfg.toggleSprint)));
+    map.set('toggleCrouch', String(Boolean(cfg.toggleCrouch)));
+    const kb = cfg.keybinds || DEFAULT_KEYBINDS;
+    for (const [k, v] of Object.entries(kb)) {
+      map.set(`key_${k}`, String(v));
+    }
+    return Array.from(map.entries()).map(([k, v]) => `${k}:${v}`).join('\n') + '\n';
+  }
+
+  function syncConfigFromOptionsTxt(txt) {
+    config.optionsTxt = String(txt || '');
+    const lines = config.optionsTxt.split(/\r?\n/);
+    for (const line of lines) {
+      const idx = line.indexOf(':');
+      if (idx <= 0) continue;
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (k === 'renderDistance' && !Number.isNaN(Number(v))) config.renderDistance = Number(v);
+      else if (k === 'guiScale' && !Number.isNaN(Number(v))) config.guiScale = Number(v);
+      else if (k === 'showSubtitles') config.showSubtitles = v === 'true';
+      else if (k === 'textBackgroundOpacity' && !Number.isNaN(Number(v))) config.textBackgroundOpacity = Number(v);
+      else if (k === 'screenEffectScale' && !Number.isNaN(Number(v))) config.screenEffectScale = Number(v);
+      else if (k === 'fovEffectScale' && !Number.isNaN(Number(v))) config.fovEffectScale = Number(v);
+      else if (k === 'bobView') config.bobView = v !== 'false';
+      else if (k === 'autoJump') config.autoJump = v === 'true';
+      else if (k === 'toggleSprint') config.toggleSprint = v === 'true';
+      else if (k === 'toggleCrouch') config.toggleCrouch = v === 'true';
+      else if (k.startsWith('key_')) {
+        const keyName = k.slice(4);
+        if (Object.prototype.hasOwnProperty.call(DEFAULT_KEYBINDS, keyName)) {
+          config.keybinds[keyName] = v;
+        }
+      }
+    }
+    saveConfig(config);
+    if (typeof syncSettingsUI === 'function') {
+      syncSettingsUI();
+    }
   }
 
   const config = loadConfig();
@@ -1737,32 +2035,61 @@ body.pointer-locked .hud-bar {
   /* ------------------------------------------------------------------------
      6. World Management (saves/ in OPFS / IndexedDB)
      ------------------------------------------------------------------------ */
-  async function refreshWorldList() {
+  let saveCompleteWaiters = [];
+
+  async function requestSaveAndSync() {
     if (engineStarted && typeof window.CloudsWeb?.requestSave === 'function') {
-      window.CloudsWeb.requestSave();
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 600);
+        saveCompleteWaiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+        window.CloudsWeb.requestSave();
+      });
     }
     if (typeof window.CloudsWeb?.syncVfs === 'function') {
       await window.CloudsWeb.syncVfs();
     }
-    const allSaveFiles = await vfs.listFiles('saves');
+  }
+
+  async function refreshWorldList() {
+    await requestSaveAndSync();
     const worldMap = new Map();
 
-    for (const filePath of allSaveFiles) {
+    // Primary source of truth while WASM is loaded: Rust's in-memory VFS
+    if (typeof window.CloudsWeb?.listRustSaves === 'function') {
+      try {
+        const rustSaves = window.CloudsWeb.listRustSaves();
+        for (const item of rustSaves) {
+          if (item && item.name && item.files > 0) {
+            worldMap.set(item.name, item.files);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Merge persisted OPFS / IndexedDB entries (for worlds saved across reloads)
+    const allSaveFiles = await vfs.listFiles('saves');
+    const storageCounts = new Map();
+    for (const rawPath of allSaveFiles) {
+      const filePath = vfs._normPath(rawPath);
+      if (!filePath.startsWith('saves/') || filePath.endsWith('/.clouds_world')) continue;
       const rest = filePath.slice('saves/'.length);
       const slashIdx = rest.indexOf('/');
       if (slashIdx === -1) continue;
       const worldName = rest.slice(0, slashIdx);
-      if (filePath.endsWith('/.clouds_world')) {
-        if (!worldMap.has(worldName)) worldMap.set(worldName, 0);
-        continue;
+      storageCounts.set(worldName, (storageCounts.get(worldName) || 0) + 1);
+    }
+    for (const [name, cnt] of storageCounts.entries()) {
+      if (!worldMap.has(name) || cnt > worldMap.get(name)) {
+        worldMap.set(name, cnt);
       }
-      worldMap.set(worldName, (worldMap.get(worldName) || 0) + 1);
     }
 
-    // Ensure configured world appears if newly created
-    if (config.worldName && !worldMap.has(config.worldName)) {
-      worldMap.set(config.worldName, 0);
+    if (worldMap.size > 0 && (!config.worldName || !worldMap.has(config.worldName))) {
+      config.worldName = Array.from(worldMap.keys())[0];
+      saveConfig(config);
     }
 
     els.worldList.innerHTML = '';
@@ -1813,6 +2140,9 @@ body.pointer-locked .hud-bar {
       delBtn.className = 'btn btn--danger btn--sm';
       delBtn.textContent = 'Delete';
       delBtn.addEventListener('click', async () => {
+        if (typeof window.CloudsWeb?.deleteRustWorld === 'function') {
+          window.CloudsWeb.deleteRustWorld(name);
+        }
         await vfs.deletePath(`saves/${name}`);
         if (config.worldName === name) {
           config.worldName = 'New World';
@@ -1833,15 +2163,20 @@ body.pointer-locked .hud-bar {
       window.CloudsWeb.onError('Zip library (fflate) unavailable for export.');
       return;
     }
-    if (typeof window.CloudsWeb?.requestSave === 'function') {
-      window.CloudsWeb.requestSave();
-      await new Promise((r) => setTimeout(r, 120));
-    }
-    if (typeof window.CloudsWeb?.syncVfs === 'function') {
-      await window.CloudsWeb.syncVfs();
-    }
+    await requestSaveAndSync();
     const prefix = `saves/${worldName}/`;
-    const files = (await vfs.listFiles(`saves/${worldName}`)).filter((p) => !p.endsWith('/.clouds_world'));
+    const fileSet = new Set();
+    if (typeof window.CloudsWeb?.listRustVfsPrefix === 'function') {
+      for (const p of window.CloudsWeb.listRustVfsPrefix(prefix)) {
+        const norm = vfs._normPath(p);
+        if (norm.startsWith(prefix) && !norm.endsWith('/.clouds_world')) fileSet.add(norm);
+      }
+    }
+    for (const p of await vfs.listFiles(`saves/${worldName}`)) {
+      const norm = vfs._normPath(p);
+      if (norm.startsWith(prefix) && !norm.endsWith('/.clouds_world')) fileSet.add(norm);
+    }
+    const files = Array.from(fileSet).sort();
     if (files.length === 0) {
       showToast('World has no saved files yet.');
       return;
@@ -1849,7 +2184,13 @@ body.pointer-locked .hud-bar {
     const zipObj = {};
     for (const path of files) {
       const rel = path.startsWith(prefix) ? path.slice(prefix.length) : path;
-      zipObj[rel] = await vfs.readFile(path);
+      let bytes = typeof window.CloudsWeb?.readRustVfs === 'function'
+        ? window.CloudsWeb.readRustVfs(path)
+        : null;
+      if (!bytes) {
+        bytes = await vfs.readFile(path);
+      }
+      zipObj[rel] = bytes;
     }
     const zipped = window.fflate.zipSync(zipObj, { level: 6 });
     const blob = new Blob([zipped], { type: 'application/zip' });
@@ -1909,6 +2250,9 @@ body.pointer-locked .hud-bar {
     if (els.storageCountsInfo) {
       els.storageCountsInfo.textContent = `Game files: ${totalAssets.toLocaleString()} | World saves: ${worldFiles.length}`;
     }
+    if (els.storageSaveDiag) {
+      els.storageSaveDiag.textContent = `Saved keys: ${worldFiles.length} (last batch: ${lastFlushStats.keys}) | Last flush: ${lastFlushStats.time}`;
+    }
 
     if (navigator.storage && navigator.storage.estimate) {
       try {
@@ -1924,6 +2268,83 @@ body.pointer-locked .hud-bar {
     }
   }
 
+  function applyAccountSwitch(name) {
+    if (!isValidOfflineUsername(name)) {
+      showToast('Username must be 1–16 letters, numbers, or underscores.');
+      return false;
+    }
+    if (inWorld) {
+      pendingAccountSwitch = name;
+      showToast(`Switch to "${name}" queued until returning to Title Screen.`);
+      refreshAccountList();
+      return false;
+    }
+    pendingAccountSwitch = null;
+    config.username = name;
+    if (!config.accounts.includes(name)) config.accounts.push(name);
+    saveConfig(config);
+    syncSettingsUI();
+    refreshAccountList();
+    if (typeof window.CloudsWeb?.setPlayerName === 'function') {
+      window.CloudsWeb.setPlayerName(name);
+    }
+    showToast(`Active account: ${name}`);
+    return true;
+  }
+
+  function refreshAccountList() {
+    if (!els.accountList) return;
+    if (els.activeAccountSummary) {
+      const pendingNote = pendingAccountSwitch ? ` · Queued: ${pendingAccountSwitch}` : '';
+      els.activeAccountSummary.textContent = `Active: ${config.username} (${offlineUuid(config.username)})${pendingNote}`;
+    }
+    els.accountList.innerHTML = '';
+    for (const acc of config.accounts) {
+      const isActive = acc === config.username;
+      const row = document.createElement('div');
+      row.className = `world-row${isActive ? ' is-active' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'world-row__info';
+      const title = document.createElement('span');
+      title.className = 'world-row__name';
+      title.textContent = acc;
+      const meta = document.createElement('span');
+      meta.className = 'world-row__meta';
+      meta.textContent = `${offlineUuid(acc)}${isActive ? ' · Active' : pendingAccountSwitch === acc ? ' · Queued' : ''}`;
+      info.append(title, meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'world-row__actions';
+
+      const switchBtn = document.createElement('button');
+      switchBtn.type = 'button';
+      switchBtn.className = isActive ? 'btn btn--primary btn--sm' : 'btn btn--secondary btn--sm';
+      switchBtn.textContent = isActive ? 'Active' : 'Switch';
+      switchBtn.disabled = isActive;
+      switchBtn.addEventListener('click', () => applyAccountSwitch(acc));
+      actions.appendChild(switchBtn);
+
+      if (!isActive) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn--danger btn--sm';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+          config.accounts = config.accounts.filter((a) => a !== acc);
+          if (pendingAccountSwitch === acc) pendingAccountSwitch = null;
+          saveConfig(config);
+          refreshAccountList();
+          showToast(`Removed account "${acc}"`);
+        });
+        actions.appendChild(delBtn);
+      }
+
+      row.append(info, actions);
+      els.accountList.appendChild(row);
+    }
+  }
+
   function openOptions(tab = 'general') {
     if (document.pointerLockElement) {
       try { document.exitPointerLock(); } catch (_) {}
@@ -1933,23 +2354,113 @@ body.pointer-locked .hud-bar {
     }
     els.optionsModal.hidden = false;
     els.tabGeneral.setAttribute('aria-selected', String(tab === 'general'));
+    if (els.tabAccounts) els.tabAccounts.setAttribute('aria-selected', String(tab === 'accounts'));
     els.tabWorlds.setAttribute('aria-selected', String(tab === 'worlds'));
     els.tabStorage.setAttribute('aria-selected', String(tab === 'storage'));
     els.panelGeneral.hidden = tab !== 'general';
+    if (els.panelAccounts) els.panelAccounts.hidden = tab !== 'accounts';
     els.panelWorlds.hidden = tab !== 'worlds';
     els.panelStorage.hidden = tab !== 'storage';
+    if (typeof window.CloudsWeb?.refreshOptionsFromRust === 'function') {
+      window.CloudsWeb.refreshOptionsFromRust();
+    }
+    if (tab === 'accounts') refreshAccountList();
     if (tab === 'worlds') refreshWorldList();
     if (tab === 'storage') refreshStorageInfo();
   }
 
+  function formatKeyLabel(mcKey) {
+    return String(mcKey || 'key.keyboard.unknown')
+      .replace('key.keyboard.', '')
+      .replace('key.mouse.', 'mouse ')
+      .replace(/\./g, ' ')
+      .toUpperCase();
+  }
+
+  function browserEventToMcKey(e) {
+    if (e.code === 'Space') return 'key.keyboard.space';
+    if (e.code === 'ShiftLeft') return 'key.keyboard.left.shift';
+    if (e.code === 'ShiftRight') return 'key.keyboard.right.shift';
+    if (e.code === 'ControlLeft') return 'key.keyboard.left.control';
+    if (e.code === 'ControlRight') return 'key.keyboard.right.control';
+    if (e.code === 'AltLeft') return 'key.keyboard.left.alt';
+    if (e.code === 'Tab') return 'key.keyboard.tab';
+    if (/^Key[A-Z]$/.test(e.code)) return `key.keyboard.${e.code.slice(3).toLowerCase()}`;
+    if (/^Digit[0-9]$/.test(e.code)) return `key.keyboard.${e.code.slice(5)}`;
+    if (/^F([1-9]|1[0-2])$/.test(e.code)) return `key.keyboard.${e.code.toLowerCase()}`;
+    return null;
+  }
+
+  function renderKeybindsUI() {
+    if (!els.keybindList) return;
+    els.keybindList.innerHTML = '';
+    const kb = config.keybinds || DEFAULT_KEYBINDS;
+    for (const [action, label] of Object.entries(KEYBIND_LABELS)) {
+      const row = document.createElement('div');
+      row.className = 'row-between';
+      const nameEl = document.createElement('span');
+      nameEl.style.fontSize = 'var(--text-xs)';
+      nameEl.textContent = label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--secondary btn--sm';
+      btn.style.minWidth = '110px';
+      btn.textContent = formatKeyLabel(kb[action] || DEFAULT_KEYBINDS[action]);
+      btn.addEventListener('click', () => {
+        btn.textContent = 'Press key…';
+        const onKey = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          window.removeEventListener('keydown', onKey, true);
+          if (ev.code === 'Escape') {
+            renderKeybindsUI();
+            return;
+          }
+          const mapped = browserEventToMcKey(ev);
+          if (mapped) {
+            config.keybinds[action] = mapped;
+            saveConfig(config);
+            if (typeof window.CloudsWeb?.reloadOptions === 'function') {
+              window.CloudsWeb.reloadOptions();
+            }
+          }
+          renderKeybindsUI();
+        };
+        window.addEventListener('keydown', onKey, true);
+      });
+      row.append(nameEl, btn);
+      els.keybindList.appendChild(row);
+    }
+  }
+
   function syncSettingsUI() {
-    els.inputUsername.value = config.username;
     els.inputRenderDistance.value = String(config.renderDistance);
     els.renderDistanceVal.textContent = `${config.renderDistance} chunks`;
     els.toggleCreative.setAttribute('aria-checked', String(Boolean(config.creative)));
     if (els.toggleBootTitle) {
       els.toggleBootTitle.setAttribute('aria-checked', String(config.bootToTitle !== false));
     }
+    if (els.inputTextBgOpacity) {
+      const pct = Math.round((config.textBackgroundOpacity ?? 0.5) * 100);
+      els.inputTextBgOpacity.value = String(pct);
+      if (els.textBgOpacityVal) els.textBgOpacityVal.textContent = `${pct}%`;
+    }
+    if (els.inputScreenEffectScale) {
+      const pct = Math.round((config.screenEffectScale ?? 1.0) * 100);
+      els.inputScreenEffectScale.value = String(pct);
+      if (els.screenEffectScaleVal) els.screenEffectScaleVal.textContent = `${pct}%`;
+    }
+    if (els.inputFovEffectScale) {
+      const pct = Math.round((config.fovEffectScale ?? 1.0) * 100);
+      els.inputFovEffectScale.value = String(pct);
+      if (els.fovEffectScaleVal) els.fovEffectScaleVal.textContent = `${pct}%`;
+    }
+    if (els.toggleSubtitles) els.toggleSubtitles.setAttribute('aria-checked', String(Boolean(config.showSubtitles)));
+    if (els.toggleBobView) els.toggleBobView.setAttribute('aria-checked', String(config.bobView !== false));
+    if (els.toggleAutoJump) els.toggleAutoJump.setAttribute('aria-checked', String(Boolean(config.autoJump)));
+    if (els.toggleSprintToggle) els.toggleSprintToggle.setAttribute('aria-checked', String(Boolean(config.toggleSprint)));
+    if (els.toggleCrouchToggle) els.toggleCrouchToggle.setAttribute('aria-checked', String(Boolean(config.toggleCrouch)));
+    renderKeybindsUI();
   }
 
   function launchEngine() {
@@ -1987,6 +2498,14 @@ body.pointer-locked .hud-bar {
     writeFile: (path, data) => vfs.writeFile(path, data),
     listFiles: (dir) => vfs.listFiles(dir),
     config,
+    getMergedOptionsTxt: () => mergeOptionsTxt(config.optionsTxt, config),
+    saveOptionsTxt: (txt) => syncConfigFromOptionsTxt(txt),
+    noteVfsFlush: (count) => {
+      lastFlushStats = {
+        keys: count,
+        time: new Date().toLocaleTimeString([], { hour12: false }),
+      };
+    },
     onEngineReady: () => {
       engineStarted = true;
       els.onboardingModal.hidden = true;
@@ -2008,6 +2527,7 @@ body.pointer-locked .hud-bar {
     },
     onQuit: () => {
       engineStarted = false;
+      inWorld = false;
       wasPointerLocked = false;
       if (document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
@@ -2021,10 +2541,32 @@ body.pointer-locked .hud-bar {
       if (typeof window.CloudsWeb?.syncVfs === 'function') {
         window.CloudsWeb.syncVfs().catch(() => {});
       }
+      if (pendingAccountSwitch) {
+        const queued = pendingAccountSwitch;
+        pendingAccountSwitch = null;
+        applyAccountSwitch(queued);
+      }
       if (els.quitModal) {
         els.quitModal.hidden = false;
       }
       appendLog('info', 'Game exited.');
+    },
+    onSaveComplete: () => {
+      const syncPromise = typeof window.CloudsWeb?.syncVfs === 'function'
+        ? window.CloudsWeb.syncVfs().catch(() => {})
+        : Promise.resolve();
+      syncPromise.finally(() => {
+        const waiters = saveCompleteWaiters.splice(0, saveCompleteWaiters.length);
+        for (const fn of waiters) fn();
+      });
+    },
+    onScreenState: (activeInWorld) => {
+      inWorld = Boolean(activeInWorld);
+      if (!inWorld && pendingAccountSwitch) {
+        const queued = pendingAccountSwitch;
+        pendingAccountSwitch = null;
+        applyAccountSwitch(queued);
+      }
     },
     onLog: (level, message) => {
       const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
@@ -2135,8 +2677,25 @@ body.pointer-locked .hud-bar {
       }
     });
     els.tabGeneral.addEventListener('click', () => openOptions('general'));
+    if (els.tabAccounts) els.tabAccounts.addEventListener('click', () => openOptions('accounts'));
     els.tabWorlds.addEventListener('click', () => openOptions('worlds'));
     els.tabStorage.addEventListener('click', () => openOptions('storage'));
+
+    if (els.btnAddAccount && els.inputAddAccount) {
+      els.btnAddAccount.addEventListener('click', () => {
+        const name = els.inputAddAccount.value.trim();
+        if (!isValidOfflineUsername(name)) {
+          showToast('Username must be 1–16 letters, numbers, or underscores.');
+          return;
+        }
+        if (!config.accounts.includes(name)) {
+          config.accounts.push(name);
+          saveConfig(config);
+        }
+        els.inputAddAccount.value = '';
+        applyAccountSwitch(name);
+      });
+    }
 
     let optionsSyncTimer = null;
     function scheduleWebOptionsSync() {
@@ -2149,17 +2708,75 @@ body.pointer-locked .hud-bar {
       }, 150);
     }
 
-    els.inputUsername.addEventListener('input', (e) => {
-      config.username = e.target.value.trim() || 'CloudWalker';
-      saveConfig(config);
-      scheduleWebOptionsSync();
-    });
     els.inputRenderDistance.addEventListener('input', (e) => {
       config.renderDistance = Number(e.target.value);
       els.renderDistanceVal.textContent = `${config.renderDistance} chunks`;
       saveConfig(config);
       scheduleWebOptionsSync();
     });
+    if (els.btnResetKeybinds) {
+      els.btnResetKeybinds.addEventListener('click', () => {
+        config.keybinds = { ...DEFAULT_KEYBINDS };
+        saveConfig(config);
+        renderKeybindsUI();
+        if (typeof window.CloudsWeb?.reloadOptions === 'function') {
+          window.CloudsWeb.reloadOptions();
+        }
+        showToast('Keybinds reset to defaults');
+      });
+    }
+    if (els.btnResetSettings) {
+      els.btnResetSettings.addEventListener('click', () => {
+        const keepAccounts = config.accounts;
+        const keepUsername = config.username;
+        const keepWorld = config.worldName;
+        Object.assign(config, defaultConfig, {
+          accounts: keepAccounts,
+          username: keepUsername,
+          worldName: keepWorld,
+          keybinds: { ...DEFAULT_KEYBINDS },
+          optionsTxt: '',
+        });
+        saveConfig(config);
+        syncSettingsUI();
+        scheduleWebOptionsSync();
+        if (typeof window.CloudsWeb?.reloadOptions === 'function') {
+          window.CloudsWeb.reloadOptions();
+        }
+        showToast('Settings & keybinds reset');
+      });
+    }
+    const bindRange = (el, valEl, key, scale = 100) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
+        const pct = Number(e.target.value);
+        config[key] = pct / scale;
+        if (valEl) valEl.textContent = `${pct}%`;
+        saveConfig(config);
+        if (typeof window.CloudsWeb?.reloadOptions === 'function') {
+          window.CloudsWeb.reloadOptions();
+        }
+      });
+    };
+    const bindToggle = (el, key) => {
+      if (!el) return;
+      el.addEventListener('click', () => {
+        config[key] = !config[key];
+        el.setAttribute('aria-checked', String(Boolean(config[key])));
+        saveConfig(config);
+        if (typeof window.CloudsWeb?.reloadOptions === 'function') {
+          window.CloudsWeb.reloadOptions();
+        }
+      });
+    };
+    bindRange(els.inputTextBgOpacity, els.textBgOpacityVal, 'textBackgroundOpacity');
+    bindRange(els.inputScreenEffectScale, els.screenEffectScaleVal, 'screenEffectScale');
+    bindRange(els.inputFovEffectScale, els.fovEffectScaleVal, 'fovEffectScale');
+    bindToggle(els.toggleSubtitles, 'showSubtitles');
+    bindToggle(els.toggleBobView, 'bobView');
+    bindToggle(els.toggleAutoJump, 'autoJump');
+    bindToggle(els.toggleSprintToggle, 'toggleSprint');
+    bindToggle(els.toggleCrouchToggle, 'toggleCrouch');
     els.toggleCreative.addEventListener('click', () => {
       config.creative = !config.creative;
       els.toggleCreative.setAttribute('aria-checked', String(config.creative));
@@ -2176,17 +2793,7 @@ body.pointer-locked .hud-bar {
       });
     }
 
-    // World creation & import
-    document.getElementById('btn-create-world').addEventListener('click', async () => {
-      const name = els.inputNewWorld.value.trim();
-      if (!name) return;
-      await vfs.writeFile(`saves/${name}/.clouds_world`, new Uint8Array([1]));
-      config.worldName = name;
-      saveConfig(config);
-      els.inputNewWorld.value = '';
-      await refreshWorldList();
-      showToast(`Created world "${name}"`);
-    });
+    // World import (worlds are created in-game via Singleplayer -> Create New World)
     document.getElementById('btn-import-world').addEventListener('click', () => els.worldImportPicker.click());
     els.worldImportPicker.addEventListener('change', (e) => {
       if (e.target.files && e.target.files[0]) {
@@ -2247,7 +2854,7 @@ body.pointer-locked .hud-bar {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause, clouds_update_options } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_reload_options } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -2279,22 +2886,89 @@ body.pointer-locked .hud-bar {
     }
   };
 
+  window.CloudsWeb.setPlayerName = (username) => {
+    if (wasmLoaded) {
+      clouds_set_player_name(username);
+    }
+  };
+
+  window.CloudsWeb.listRustSaves = () => {
+    if (!wasmLoaded) return [];
+    try {
+      return JSON.parse(clouds_list_saves() || '[]');
+    } catch (_) {
+      return [];
+    }
+  };
+
+  window.CloudsWeb.listRustVfsPrefix = (prefix) => {
+    if (!wasmLoaded) return [];
+    try {
+      return Array.from(clouds_vfs_list_prefix(prefix) || []);
+    } catch (_) {
+      return [];
+    }
+  };
+
+  window.CloudsWeb.readRustVfs = (path) => {
+    if (!wasmLoaded) return null;
+    try {
+      const data = clouds_vfs_read(path);
+      return data !== undefined && data !== null ? data : null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  window.CloudsWeb.refreshOptionsFromRust = () => {
+    if (!wasmLoaded) return;
+    try {
+      const data = clouds_vfs_read('options.txt');
+      if (data !== undefined && data !== null) {
+        window.CloudsWeb.saveOptionsTxt(new TextDecoder().decode(data));
+      }
+    } catch (_) {}
+  };
+
+  window.CloudsWeb.reloadOptions = () => {
+    if (!wasmLoaded) return;
+    try {
+      clouds_reload_options(window.CloudsWeb.getMergedOptionsTxt());
+    } catch (_) {}
+  };
+
+  window.CloudsWeb.deleteRustWorld = (name) => {
+    if (wasmLoaded) {
+      clouds_vfs_delete_world(name);
+    }
+  };
+
   async function syncDirtyVfsToStorage() {
     if (!wasmLoaded || !activeVfs) return;
     if (syncInFlight) return syncInFlight;
     syncInFlight = (async () => {
+      let flushed = 0;
       try {
         while (true) {
           const dirtyPaths = clouds_vfs_take_dirty();
           if (!dirtyPaths || dirtyPaths.length === 0) break;
           for (const path of dirtyPaths) {
             const data = clouds_vfs_read(path);
+            if (path === 'options.txt' && data !== undefined && data !== null) {
+              try {
+                window.CloudsWeb.saveOptionsTxt(new TextDecoder().decode(data));
+              } catch (_) {}
+            }
             if (data !== undefined && data !== null) {
               await activeVfs.writeFile(path, data);
             } else {
               await activeVfs.deletePath(path);
             }
+            flushed++;
           }
+        }
+        if (flushed > 0 && typeof window.CloudsWeb?.noteVfsFlush === 'function') {
+          window.CloudsWeb.noteVfsFlush(flushed);
         }
       } finally {
         syncInFlight = null;
@@ -2312,7 +2986,13 @@ body.pointer-locked .hud-bar {
   });
 
   window.addEventListener('pagehide', () => {
+    window.CloudsWeb.refreshOptionsFromRust();
     syncDirtyVfsToStorage().catch((err) => console.warn('[Clouds VFS] Sync on pagehide failed:', err));
+  });
+
+  window.addEventListener('beforeunload', () => {
+    window.CloudsWeb.refreshOptionsFromRust();
+    syncDirtyVfsToStorage().catch(() => {});
   });
 
   function ensureWasm() {
@@ -2368,6 +3048,10 @@ body.pointer-locked .hud-bar {
         const bytes = await vfs.readFile(wf);
         clouds_vfs_write(wf, bytes);
       }
+
+      // 4. Hydrate persisted options.txt (including custom keybinds) before engine startup
+      const mergedOptionsTxt = window.CloudsWeb.getMergedOptionsTxt();
+      clouds_vfs_write('options.txt', new TextEncoder().encode(mergedOptionsTxt));
 
       activeVfs = vfs;
       if (!syncIntervalId) {

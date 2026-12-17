@@ -9,6 +9,7 @@ pub static CREATIVE: AtomicBool = AtomicBool::new(false);
 static SAVE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPTIONS_DIRTY: AtomicBool = AtomicBool::new(false);
+static RELOAD_OPTIONS_TXT: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
 
 pub fn request_web_save() {
@@ -35,6 +36,26 @@ pub fn notify_web_quit() {
         fn clouds_on_quit();
     }
     clouds_on_quit();
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn notify_web_save_complete() {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = onSaveComplete)]
+        fn clouds_on_save_complete();
+    }
+    clouds_on_save_complete();
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn notify_web_screen_state(in_world: bool) {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = onScreenState)]
+        fn clouds_on_screen_state(in_world: bool);
+    }
+    clouds_on_screen_state(in_world);
 }
 
 pub fn push_web_mouse_motion(dx: f64, dy: f64) {
@@ -67,6 +88,13 @@ pub fn set_options(name: Option<String>, world: Option<String>, dist: Option<u32
     CREATIVE.store(creative, Ordering::Relaxed);
 }
 
+pub fn set_player_name(name: String) {
+    if let Ok(mut lock) = PLAYER_NAME.write() {
+        *lock = Some(name);
+    }
+    OPTIONS_DIRTY.store(true, Ordering::Relaxed);
+}
+
 pub fn update_options(name: Option<String>, dist: Option<u32>, creative: Option<bool>) {
     if let Some(n) = name
         && let Ok(mut lock) = PLAYER_NAME.write()
@@ -86,6 +114,14 @@ pub fn update_options(name: Option<String>, dist: Option<u32>, creative: Option<
 
 pub fn take_web_options_dirty() -> bool {
     OPTIONS_DIRTY.swap(false, Ordering::Relaxed)
+}
+
+pub fn request_web_options_reload() {
+    RELOAD_OPTIONS_TXT.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_options_reload() -> bool {
+    RELOAD_OPTIONS_TXT.swap(false, Ordering::Relaxed)
 }
 
 #[cfg(target_arch = "wasm32")]

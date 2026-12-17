@@ -267,6 +267,35 @@ pub fn clouds_vfs_take_dirty() -> Vec<String> {
     horizon_core::prepared_files::vfs_take_dirty()
 }
 
+/// Return JSON array `[{"name":..., "files":...}]` of saved worlds directly from Rust VFS.
+#[wasm_bindgen]
+pub fn clouds_list_saves() -> String {
+    let saves = horizon_core::prepared_files::vfs_list_saves();
+    let entries: Vec<String> = saves
+        .into_iter()
+        .map(|(name, files)| {
+            let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("{{\"name\":\"{escaped}\",\"files\":{files}}}")
+        })
+        .collect();
+    format!("[{}]", entries.join(","))
+}
+
+/// List all normalized VFS file paths under `prefix` (e.g. `saves/New World/`).
+#[wasm_bindgen]
+pub fn clouds_vfs_list_prefix(prefix: String) -> Vec<String> {
+    horizon_core::prepared_files::vfs_list_prefix(&prefix)
+}
+
+/// Remove a world folder from Rust's in-memory VFS.
+#[wasm_bindgen]
+pub fn clouds_vfs_delete_world(name: String) {
+    let clean = name.trim_matches('/');
+    if !clean.is_empty() {
+        horizon_core::prepared_files::vfs_remove_dir_all(&format!("saves/{clean}"));
+    }
+}
+
 /// Forward browser pointer-lock `mousemove` deltas (`movementX`, `movementY`) to the engine.
 #[wasm_bindgen]
 pub fn clouds_on_mouse_motion(dx: f64, dy: f64) {
@@ -283,6 +312,19 @@ pub fn clouds_request_save() {
 #[wasm_bindgen]
 pub fn clouds_request_pause() {
     horizon_client::web_options::request_web_pause();
+}
+
+/// Update the active offline player username in Rust before world entry.
+#[wasm_bindgen]
+pub fn clouds_set_player_name(name: String) {
+    horizon_client::web_options::set_player_name(name);
+}
+
+/// Write `options.txt` into Rust VFS and ask the running engine to reload/apply it.
+#[wasm_bindgen]
+pub fn clouds_reload_options(options_txt: String) {
+    horizon_core::prepared_files::vfs_write_clean("options.txt", options_txt.into_bytes());
+    horizon_client::web_options::request_web_options_reload();
 }
 
 /// Live-update web options (username, render distance, creative mode) from the HTML UI.

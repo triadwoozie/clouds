@@ -38,6 +38,30 @@ pub(super) struct ExtrasState {
 const MINIMAP_BUDGET: Duration = Duration::from_micros(300);
 
 impl Game<'_> {
+    pub(super) fn zoom_key_held(&self) -> bool {
+        horizon_client::keybinds::key_code(self.settings.keys.get("key.zoom"))
+            .is_some_and(|k| self.keys.contains(&k))
+    }
+    /// Ok Zoomer-style smooth zoom: crisp exponential easing settling in ~180ms.
+    pub(super) fn tick_native_zoom(&mut self, elapsed: Duration) {
+        let holding = self.screen == Screen::Playing
+            && self.title.is_none()
+            && self.player.is_some()
+            && self.zoom_key_held()
+            && self.book.is_none()
+            && self.sign_edit.is_none()
+            && !self.dialog_open();
+        let target = if holding { self.zoom_divisor } else { 1.0 };
+        let dt = elapsed.as_secs_f32().clamp(0.0, 0.1);
+        let alpha = 1.0 - (-18.0 * dt).exp();
+        self.zoom_factor += (target - self.zoom_factor) * alpha;
+        if (target - self.zoom_factor).abs() < 0.002 {
+            self.zoom_factor = target;
+        }
+        if !holding && self.zoom_factor < 1.02 {
+            self.zoom_divisor = 4.0;
+        }
+    }
     fn extras_now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
@@ -162,9 +186,13 @@ impl Game<'_> {
     /// A mod's zoom in effect (`native_zoom`): (factor, smooth, turning
     /// scale); none is 1.
     fn zoom_now(&self) -> (f32, bool, f64) {
-        self.native_zoom_now().map_or((1.0, true, 1.0), |z| {
-            (z.factor, z.smooth, f64::from(z.turn))
-        })
+        if let Some(z) = self.native_zoom_now() {
+            return (z.factor, z.smooth, f64::from(z.turn));
+        }
+        if self.zoom_factor > 1.001 {
+            return (self.zoom_factor, false, 1.0 / f64::from(self.zoom_factor));
+        }
+        (1.0, true, 1.0)
     }
     /// The field-of-view modifier target, divided by a smooth zoom.
     pub(super) fn zoomed_fov_target(&self, vanilla: f32) -> f32 {
