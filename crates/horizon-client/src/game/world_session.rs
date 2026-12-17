@@ -166,10 +166,7 @@ impl Game<'_> {
             )?
             .owned_by(&player_name, owner);
             self.load_world(request)?;
-            log::info!("Horizon: world loaded directly on WASM, settling spawn...");
-            self.settle_spawn()?;
-            self.spawn_player()?;
-            log::info!("Horizon: player spawned successfully on WASM!");
+            log::info!("Horizon: world loaded on WASM; streaming spawn chunks across frames...");
             return Ok(());
         }
         #[cfg(not(target_arch = "wasm32"))]

@@ -394,6 +394,7 @@ impl ApplicationHandler for Game<'_> {
         }
         // A composited view renders offscreen but its keyboard/mouse owner still
         // controls a visible native window. A headless offscreen run never does.
+        #[cfg(not(target_arch = "wasm32"))]
         if self.pending_save.is_none()
             && !self.scripted_run()
             && self.captured

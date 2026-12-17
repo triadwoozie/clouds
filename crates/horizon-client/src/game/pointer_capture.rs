@@ -21,6 +21,30 @@ impl Game<'_> {
     /// An agent moving the mouse (`mouse-move`) counts as a grabbed pointer in
     /// an active window, as it cannot grab the real one.
     pub(super) fn apply_mouse_look(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let locked = crate::web_options::is_web_pointer_locked();
+            if locked {
+                self.focused = true;
+            }
+            if self.captured != locked {
+                self.captured = locked;
+                self.capture_mode = locked.then_some(CursorGrabMode::Locked);
+                if locked {
+                    self.mouse.set_ignore_first_move();
+                }
+            }
+            let (dx, dy) = crate::web_options::take_web_mouse_motion();
+            if (dx != 0.0 || dy != 0.0)
+                && locked
+                && self.screen == Screen::Playing
+                && self.keyboard_mouse
+                && !self.pad_radial_captures()
+            {
+                self.mouse.on_move(0.0, 0.0, dx, dy, true, true);
+                self.last_input = Instant::now();
+            }
+        }
         let look = self.look_options();
         let time = self.started.elapsed().as_secs_f64();
         let pointer = self.captured || self.agent_pointer;
@@ -185,12 +209,11 @@ impl Game<'_> {
         let was_grabbed = self.captured;
         #[cfg(target_arch = "wasm32")]
         {
-            // On web, pointer lock is acquired on the canvas via user gesture (left-click).
-            // Do NOT call set_cursor_visible(!self.captured) because in winit it sets
-            // canvas.style.cursor = 'none', hiding the OS pointer when unlocked or hovering UI!
-            // Browser native pointer lock automatically hides the system cursor when locked.
             if capture {
                 self.mouse.set_ignore_first_move();
+                crate::web_options::request_web_pointer_lock();
+            } else {
+                crate::web_options::exit_web_pointer_lock();
             }
             self.captured = capture;
             self.capture_mode = if capture {

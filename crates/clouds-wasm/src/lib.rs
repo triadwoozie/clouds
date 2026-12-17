@@ -101,6 +101,39 @@ pub extern "C" fn __clouds_fs_write(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn __clouds_fs_remove_file(path_ptr: *const u8, path_len: usize) -> bool {
+    let slice = unsafe { std::slice::from_raw_parts(path_ptr, path_len) };
+    let Ok(path_str) = std::str::from_utf8(slice) else {
+        return false;
+    };
+    horizon_core::prepared_files::vfs_remove(path_str)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __clouds_fs_remove_dir_all(path_ptr: *const u8, path_len: usize) -> usize {
+    let slice = unsafe { std::slice::from_raw_parts(path_ptr, path_len) };
+    let Ok(path_str) = std::str::from_utf8(slice) else {
+        return 0;
+    };
+    horizon_core::prepared_files::vfs_remove_dir_all(path_str)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __clouds_fs_rename(
+    from_ptr: *const u8,
+    from_len: usize,
+    to_ptr: *const u8,
+    to_len: usize,
+) -> bool {
+    let from_slice = unsafe { std::slice::from_raw_parts(from_ptr, from_len) };
+    let to_slice = unsafe { std::slice::from_raw_parts(to_ptr, to_len) };
+    let (Ok(from_str), Ok(to_str)) = (std::str::from_utf8(from_slice), std::str::from_utf8(to_slice)) else {
+        return false;
+    };
+    horizon_core::prepared_files::vfs_rename(from_str, to_str)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn __clouds_fs_readdir(path_ptr: *const u8, path_len: usize, out_len: *mut usize) -> *mut u8 {
     let slice = unsafe { std::slice::from_raw_parts(path_ptr, path_len) };
     let path_str = match std::str::from_utf8(slice) {
@@ -218,14 +251,26 @@ pub fn clouds_vfs_write(path: String, data: Vec<u8>) -> Result<(), JsValue> {
         }
     }
     let clean = path.trim_start_matches('.').trim_start_matches('/').to_string();
-    horizon_core::prepared_files::vfs_write(&clean, data);
+    horizon_core::prepared_files::vfs_write_clean(&clean, data);
     Ok(())
 }
 
-/// Read a file from the virtual filesystem.
+/// Read a file from the virtual filesystem by exact normalized path.
 #[wasm_bindgen]
 pub fn clouds_vfs_read(path: String) -> Option<Vec<u8>> {
-    horizon_core::prepared_files::vfs_read(std::path::Path::new(&path))
+    horizon_core::prepared_files::vfs_read_exact(&path)
+}
+
+/// Drain and return all VFS file paths modified, created, renamed, or deleted since the last call.
+#[wasm_bindgen]
+pub fn clouds_vfs_take_dirty() -> Vec<String> {
+    horizon_core::prepared_files::vfs_take_dirty()
+}
+
+/// Forward browser pointer-lock `mousemove` deltas (`movementX`, `movementY`) to the engine.
+#[wasm_bindgen]
+pub fn clouds_on_mouse_motion(dx: f64, dy: f64) {
+    horizon_client::web_options::push_web_mouse_motion(dx, dy);
 }
 
 /// Start the Clouds game engine inside the browser.

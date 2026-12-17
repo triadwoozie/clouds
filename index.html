@@ -1489,6 +1489,12 @@ body.pointer-locked .hud-bar {
     }
   });
 
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement === canvas && typeof window.CloudsWeb?.onMouseMotion === 'function') {
+      window.CloudsWeb.onMouseMotion(e.movementX || 0, e.movementY || 0);
+    }
+  });
+
   // Never auto-capture: ONLY capture pointer on explicit left-click on the canvas
   canvas.addEventListener('mousedown', (e) => {
     if (e.button === 0 && engineStarted && els.optionsModal.hidden && els.onboardingModal.hidden && els.errorModal.hidden) {
@@ -1697,6 +1703,9 @@ body.pointer-locked .hud-bar {
     if (typeof window.fflate === 'undefined') {
       window.CloudsWeb.onError('Zip library (fflate) unavailable for export.');
       return;
+    }
+    if (typeof window.CloudsWeb?.syncVfs === 'function') {
+      await window.CloudsWeb.syncVfs();
     }
     const prefix = `saves/${worldName}/`;
     const files = await vfs.listFiles(`saves/${worldName}`);
@@ -2041,10 +2050,55 @@ body.pointer-locked .hud-bar {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_on_mouse_motion } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
+  let activeVfs = null;
+  let syncInFlight = null;
+  let syncIntervalId = null;
+
+  window.CloudsWeb.onMouseMotion = (dx, dy) => {
+    if (wasmLoaded) {
+      clouds_on_mouse_motion(dx, dy);
+    }
+  };
+
+  async function syncDirtyVfsToStorage() {
+    if (!wasmLoaded || !activeVfs) return;
+    if (syncInFlight) return syncInFlight;
+    syncInFlight = (async () => {
+      try {
+        while (true) {
+          const dirtyPaths = clouds_vfs_take_dirty();
+          if (!dirtyPaths || dirtyPaths.length === 0) break;
+          for (const path of dirtyPaths) {
+            const data = clouds_vfs_read(path);
+            if (data !== undefined && data !== null) {
+              await activeVfs.writeFile(path, data);
+            } else {
+              await activeVfs.deletePath(path);
+            }
+          }
+        }
+      } finally {
+        syncInFlight = null;
+      }
+    })();
+    return syncInFlight;
+  }
+
+  window.CloudsWeb.syncVfs = syncDirtyVfsToStorage;
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      syncDirtyVfsToStorage().catch((err) => console.warn('[Clouds VFS] Sync on hide failed:', err));
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    syncDirtyVfsToStorage().catch((err) => console.warn('[Clouds VFS] Sync on pagehide failed:', err));
+  });
 
   function ensureWasm() {
     if (!wasmInitPromise) {
@@ -2091,6 +2145,13 @@ body.pointer-locked .hud-bar {
           const bytes = await vfs.readFile(wf);
           clouds_vfs_write(wf, bytes);
         }
+      }
+
+      activeVfs = vfs;
+      if (!syncIntervalId) {
+        syncIntervalId = setInterval(() => {
+          syncDirtyVfsToStorage().catch((err) => console.warn('[Clouds VFS] Periodic sync failed:', err));
+        }, 3000);
       }
 
       window.CloudsWeb.onEngineReady();

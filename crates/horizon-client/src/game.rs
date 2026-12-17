@@ -5538,6 +5538,9 @@ impl Game<'_> {
             let _ = integrated::tick_wasm_integrated_server();
             return self.tick_remote();
         }
+        if self.options.execution_role.is_client() && self.player.is_some() {
+            self.tick_local_player_motion()?;
+        }
         // Only a server ticks its own world from here: its players are guests, swapped in for
         // their turns (`as_guest`), and the window's player is a client of it.
         self.ticks += 1;
@@ -9047,6 +9050,28 @@ impl Game<'_> {
             }
             return Ok(false);
         }
+        // On WASM, spawn chunks stream cooperatively across frames instead of
+        // blocking in `settle_spawn()`, so show the loading overlay until ready.
+        if cfg!(target_arch = "wasm32")
+            && self.title.is_none()
+            && self.player.is_none()
+            && self.remote.is_none()
+            && let Some(renderer) = &mut self.renderer
+        {
+            horizon_client::widgets::begin_screen(|| {
+                screen_info::level_loading(None, &screen_info::tr)
+            });
+            let mut hud = HudBatch::new([renderer.config.width, renderer.config.height]);
+            horizon_client::level_loading::draw_progress(
+                &mut hud,
+                &self.gui.atlas,
+                &horizon_client::lang::get_or("menu.loadingLevel", "Loading world"),
+                0.5,
+            );
+            pr.lap("pr_loading");
+            drop(prepare);
+            return renderer.render(&loading_frame(&hud));
+        }
         let Some(size) = self
             .renderer
             .as_ref()
@@ -11097,6 +11122,8 @@ impl Game<'_> {
                         }
                     }
                     if self.title.is_none() {
+                        #[cfg(target_arch = "wasm32")]
+                        horizon_threads::jobs::pump_jobs();
                         horizon_client::spans::time("update_world", || self.update_world());
                         horizon_client::spans::time("spawn_player", || self.spawn_player())?;
                     }
@@ -11314,10 +11341,10 @@ impl Game<'_> {
                         {
                             event_loop.exit();
                         }
-                        #[cfg(target_arch = "wasm32")]
-                        if let Some(w) = &self.window {
-                            w.request_redraw();
-                        }
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    if let Some(w) = &self.window {
+                        w.request_redraw();
                     }
                 }
                 _ => {}

@@ -21,6 +21,53 @@ pub(super) struct Outstanding {
     portals: saved_portals::SavedPortals,
 }
 
+fn write_batch(
+    root: &Path,
+    regions: &RegionCache,
+    entity_regions: &RegionCache,
+    poi_regions: &RegionCache,
+    pending: &Mutex<HashMap<(Folder, i32, i32), (u64, Record)>>,
+    outstanding: &Outstanding,
+    kind: Folder,
+    batch: &[((i32, i32), Record, u64)],
+) {
+    let cache = match kind {
+        Folder::Region => regions,
+        Folder::Entities => entity_regions,
+        Folder::Poi => poi_regions,
+    };
+    let folder = kind.name();
+    let newest = |k: &(i32, i32), seq: u64| {
+        pending.lock().map_or(true, |p| {
+            p.get(&(kind, k.0, k.1)).is_none_or(|p| p.0 <= seq)
+        })
+    };
+    let resolved: Vec<_> = batch
+        .iter()
+        .filter(|(k, _, seq)| newest(k, *seq))
+        .filter_map(|(k, r, _)| Some((*k, resolve_poi(root, cache, *k, r)?)))
+        .collect();
+    let records: Vec<_> = resolved.iter().map(|(k, r)| (*k, r)).collect();
+    let result = write_region_records(root, cache, folder, &records);
+    if let Err(e) = &result {
+        let message = format!("failed to write {folder} files: {e}");
+        log::warn!("Horizon: {message}");
+        *outstanding.error.lock().unwrap() = Some(message);
+        for (k, _, _) in batch {
+            crate::chunk_io::report_save_failure(root, k.0, k.1, e);
+        }
+    }
+    if result.is_ok()
+        && let Ok(mut pending) = pending.lock()
+    {
+        for (k, _, seq) in batch {
+            if pending.get(&(kind, k.0, k.1)).is_some_and(|p| p.0 == *seq) {
+                pending.remove(&(kind, k.0, k.1));
+            }
+        }
+    }
+}
+
 impl SaveDir {
     /// Queue `records` for the writer thread; with `wait`, return once
     /// they and every earlier write are on disk.
@@ -56,33 +103,53 @@ impl SaveDir {
             self.outstanding
                 .portals
                 .written(folder, batch.iter().map(|(key, _, _)| *key));
-            *self
-                .outstanding
-                .count
-                .lock()
-                .map_err(|_| "writer poisoned")? += 1;
-            let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
-            let writer = writer.get_or_insert_with(|| self.start_writer());
-            let chunks = if folder == Folder::Region {
-                batch.len()
-            } else {
-                0
-            };
-            self.outstanding.chunks.fetch_add(chunks, Ordering::Relaxed);
-            if writer.send.send((folder, batch)).is_err() {
-                self.outstanding.chunks.fetch_sub(chunks, Ordering::Relaxed);
-                *self
-                    .outstanding
-                    .error
-                    .lock()
-                    .map_err(|_| "writer poisoned")? = Some("the region writer stopped".into());
+            #[cfg(target_arch = "wasm32")]
+            {
+                write_batch(
+                    &self.root,
+                    &self.regions,
+                    &self.entity_regions,
+                    &self.poi_regions,
+                    &self.pending,
+                    &self.outstanding,
+                    folder,
+                    &batch,
+                );
+                if wait {
+                    self.write_result()?;
+                }
+                return Ok(());
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
                 *self
                     .outstanding
                     .count
                     .lock()
-                    .map_err(|_| "writer poisoned")? -= 1;
-                self.outstanding.done.notify_all();
-                return Err("the region writer stopped".into());
+                    .map_err(|_| "writer poisoned")? += 1;
+                let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
+                let writer = writer.get_or_insert_with(|| self.start_writer());
+                let chunks = if folder == Folder::Region {
+                    batch.len()
+                } else {
+                    0
+                };
+                self.outstanding.chunks.fetch_add(chunks, Ordering::Relaxed);
+                if writer.send.send((folder, batch)).is_err() {
+                    self.outstanding.chunks.fetch_sub(chunks, Ordering::Relaxed);
+                    *self
+                        .outstanding
+                        .error
+                        .lock()
+                        .map_err(|_| "writer poisoned")? = Some("the region writer stopped".into());
+                    *self
+                        .outstanding
+                        .count
+                        .lock()
+                        .map_err(|_| "writer poisoned")? -= 1;
+                    self.outstanding.done.notify_all();
+                    return Err("the region writer stopped".into());
+                }
             }
         }
         if wait {
@@ -121,45 +188,16 @@ impl SaveDir {
                             break;
                         }
                     }
-                    let cache = match kind {
-                        Folder::Region => &regions,
-                        Folder::Entities => &entity_regions,
-                        Folder::Poi => &poi_regions,
-                    };
-                    let folder = kind.name();
-                    // IOWorker.pendingWrites: a chunk queued again since is
-                    // written once, by its newest batch.
-                    let newest = |k: &(i32, i32), seq: u64| {
-                        pending.lock().map_or(true, |p| {
-                            p.get(&(kind, k.0, k.1)).is_none_or(|p| p.0 <= seq)
-                        })
-                    };
-                    let resolved: Vec<_> = batch
-                        .iter()
-                        .filter(|(k, _, seq)| newest(k, *seq))
-                        .filter_map(|(k, r, _)| Some((*k, resolve_poi(&root, cache, *k, r)?)))
-                        .collect();
-                    let records: Vec<_> = resolved.iter().map(|(k, r)| (*k, r)).collect();
-                    let result = write_region_records(&root, cache, folder, &records);
-                    if let Err(e) = &result {
-                        let message = format!("failed to write {folder} files: {e}");
-                        log::warn!("Horizon: {message}");
-                        *outstanding.error.lock().unwrap() = Some(message);
-                        // `reportChunkSaveFailure` for each chunk of the batch.
-                        for (k, _, _) in &batch {
-                            crate::chunk_io::report_save_failure(&root, k.0, k.1, e);
-                        }
-                    }
-                    // Keep failed snapshots readable; never report them as durable.
-                    if result.is_ok()
-                        && let Ok(mut pending) = pending.lock()
-                    {
-                        for (k, _, seq) in &batch {
-                            if pending.get(&(kind, k.0, k.1)).is_some_and(|p| p.0 == *seq) {
-                                pending.remove(&(kind, k.0, k.1));
-                            }
-                        }
-                    }
+                    write_batch(
+                        &root,
+                        &regions,
+                        &entity_regions,
+                        &poi_regions,
+                        &pending,
+                        &outstanding,
+                        kind,
+                        &batch,
+                    );
                     if kind == Folder::Region {
                         outstanding.chunks.fetch_sub(batch.len(), Ordering::Relaxed);
                     }

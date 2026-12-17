@@ -14,12 +14,19 @@ use crate::sound_events::{Sound, SoundRegistry};
 #[cfg(feature = "audio")]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use horizon_core::random::{LegacyRandom, RandomSource};
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+};
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+use wasm_bindgen::{JsCast, closure::Closure};
 
 /// An OpenAL source's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,10 +445,85 @@ fn attach(mixer: &Mutex<Mixer>, channel: ChannelId, samples: Samples, looping: b
 }
 /// The open output stream. A build without the `audio` feature (the server build, which must not
 /// need libasound) never has one.
-#[cfg(feature = "audio")]
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
 type Stream = cpal::Stream;
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+struct WasmStream {
+    stream: cpal::Stream,
+    started: bool,
+}
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+type Stream = Rc<RefCell<WasmStream>>;
 #[cfg(not(feature = "audio"))]
 type Stream = std::convert::Infallible;
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+thread_local! {
+    static WASM_AUDIO_STREAMS: RefCell<Vec<Weak<RefCell<WasmStream>>>> = const { RefCell::new(Vec::new()) };
+    static WASM_AUDIO_GESTURE_LISTENER: RefCell<Option<Closure<dyn FnMut(web_sys::Event)>>> = const { RefCell::new(None) };
+}
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+fn resume_wasm_audio() {
+    WASM_AUDIO_STREAMS.with(|streams| {
+        streams.borrow_mut().retain(|weak| {
+            let Some(stream) = weak.upgrade() else {
+                return false;
+            };
+            let mut stream = stream.borrow_mut();
+            if !stream.started {
+                match stream.stream.play() {
+                    Ok(()) => stream.started = true,
+                    Err(e) => log::warn!("Horizon: could not resume WebAudio output: {e}"),
+                }
+            }
+            true
+        });
+    });
+}
+#[cfg(all(feature = "audio", target_arch = "wasm32"))]
+fn register_wasm_audio(stream: &Rc<RefCell<WasmStream>>) {
+    WASM_AUDIO_STREAMS.with(|streams| streams.borrow_mut().push(Rc::downgrade(stream)));
+    WASM_AUDIO_GESTURE_LISTENER.with(|listener| {
+        let mut listener = listener.borrow_mut();
+        if listener.is_some() {
+            return;
+        }
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            log::warn!("Horizon: could not install WebAudio gesture handlers");
+            return;
+        };
+        let callback = Closure::wrap(
+            Box::new(|_: web_sys::Event| resume_wasm_audio()) as Box<dyn FnMut(web_sys::Event)>
+        );
+        let callback_ref = callback.as_ref().unchecked_ref();
+        let pointer = match document.add_event_listener_with_callback_and_bool(
+            "pointerdown",
+            callback_ref,
+            true,
+        ) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("Horizon: could not listen for WebAudio pointer interaction: {e:?}");
+                false
+            }
+        };
+        let keyboard =
+            match document.add_event_listener_with_callback_and_bool("keydown", callback_ref, true)
+            {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!(
+                        "Horizon: could not listen for WebAudio keyboard interaction: {e:?}"
+                    );
+                    false
+                }
+            };
+        if !pointer && !keyboard {
+            log::warn!("Horizon: could not install WebAudio gesture handlers");
+            return;
+        }
+        *listener = Some(callback);
+    })
+}
 /// A level sound retained for the network broadcaster, in playback order.
 #[derive(Clone, Debug)]
 pub struct CapturedSound {
@@ -1187,7 +1269,7 @@ fn output_disabled(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<S
 fn open_device(
     device: &cpal::Device,
     mixer: Arc<Mutex<Mixer>>,
-) -> Result<(cpal::Stream, cpal::SupportedStreamConfig)> {
+) -> Result<(Stream, cpal::SupportedStreamConfig)> {
     use cpal::SampleFormat as F;
     let config = device.default_output_config()?;
     let build = |stream_config: &cpal::StreamConfig| match config.sample_format() {
@@ -1211,7 +1293,17 @@ fn open_device(
         }
         Err(e) => return Err(e),
     };
+    #[cfg(not(target_arch = "wasm32"))]
     stream.play()?;
+    #[cfg(target_arch = "wasm32")]
+    let stream = {
+        let stream = Rc::new(RefCell::new(WasmStream {
+            stream,
+            started: false,
+        }));
+        register_wasm_audio(&stream);
+        stream
+    };
     if let Ok(mut m) = mixer.lock() {
         m.device_name = device.name().unwrap_or_default();
         m.device_lost = false;
@@ -1227,7 +1319,7 @@ fn try_open_device(
     mixer: Arc<Mutex<Mixer>>,
     tried: &mut Vec<String>,
     errors: &mut Vec<String>,
-) -> Option<cpal::Stream> {
+) -> Option<Stream> {
     let name = device.name().unwrap_or_else(|_| "unnamed device".into());
     if tried.contains(&name) {
         return None;

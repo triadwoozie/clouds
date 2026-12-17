@@ -336,16 +336,31 @@ pub(crate) fn quantize_parameter_report(json: &str) -> Result<String, GeneratorE
     }
     Ok(Value::Array(entries).to_string())
 }
-/// `load` on a thread of its own ("Worldgen loader").
+#[cfg(not(target_arch = "wasm32"))]
+type LoadingHandle<T> = std::thread::JoinHandle<T>;
+#[cfg(target_arch = "wasm32")]
+type LoadingHandle<T> = T;
+
+/// `load` on a thread of its own ("Worldgen loader"), or inline on `wasm32`.
 fn loading<T: Send + 'static>(
     load: impl FnOnce() -> T + Send + 'static,
-) -> io::Result<std::thread::JoinHandle<T>> {
+) -> io::Result<LoadingHandle<T>> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        Ok(load())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::Builder::new()
         .name("Worldgen loader".into())
         .spawn(load)
 }
 /// A loading thread's result; its panic goes on in this thread.
-fn joined<T>(thread: std::thread::JoinHandle<T>) -> T {
+fn joined<T>(thread: LoadingHandle<T>) -> T {
+    #[cfg(target_arch = "wasm32")]
+    {
+        thread
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     thread
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

@@ -77,6 +77,21 @@ pub struct PreparedFiles {
 static GLOBAL_PREPARED: Mutex<Option<Arc<PreparedFiles>>> = Mutex::new(None);
 static VFS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, Vec<u8>>>> =
     std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+static VFS_DIRTY: std::sync::LazyLock<Mutex<std::collections::BTreeSet<String>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::BTreeSet::new()));
+
+fn norm_vfs_path(path: &str) -> String {
+    path.trim_start_matches('.').trim_start_matches('/').replace('\\', "/")
+}
+
+fn mark_vfs_dirty(norm: String) {
+    if !norm.is_empty() {
+        VFS_DIRTY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(norm);
+    }
+}
 
 pub fn set_global_prepared(files: Arc<PreparedFiles>) {
     *GLOBAL_PREPARED.lock().unwrap_or_else(PoisonError::into_inner) = Some(files);
@@ -91,18 +106,125 @@ pub fn has_global_prepared() -> bool {
 }
 
 pub fn vfs_exists(path: &str) -> bool {
-    let norm = path.trim_start_matches('.').trim_start_matches('/').replace('\\', "/");
+    let norm = norm_vfs_path(path);
     let lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
     lock.contains_key(&norm) || lock.keys().any(|k| k.ends_with(&norm) || norm.ends_with(k))
 }
 
 pub fn vfs_write(path: &str, data: Vec<u8>) {
-    let norm = path.trim_start_matches('.').trim_start_matches('/').replace('\\', "/");
+    let norm = norm_vfs_path(path);
+    VFS.lock().unwrap_or_else(PoisonError::into_inner).insert(norm.clone(), data);
+    mark_vfs_dirty(norm);
+}
+
+/// Write a file into the in-memory VFS without marking it dirty (for initial hydration).
+pub fn vfs_write_clean(path: &str, data: Vec<u8>) {
+    let norm = norm_vfs_path(path);
     VFS.lock().unwrap_or_else(PoisonError::into_inner).insert(norm, data);
 }
 
+pub fn vfs_read_exact(path: &str) -> Option<Vec<u8>> {
+    let norm = norm_vfs_path(path);
+    VFS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&norm)
+        .cloned()
+}
+
+pub fn vfs_remove(path: &str) -> bool {
+    let norm = norm_vfs_path(path);
+    let removed = VFS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&norm)
+        .is_some();
+    if removed {
+        mark_vfs_dirty(norm);
+    }
+    removed
+}
+
+pub fn vfs_remove_dir_all(path: &str) -> usize {
+    let norm = norm_vfs_path(path);
+    let norm = norm.trim_end_matches('/');
+    if norm.is_empty() {
+        return 0;
+    }
+    let prefix = format!("{norm}/");
+    let mut removed_paths = Vec::new();
+    {
+        let mut lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
+        let keys: Vec<String> = lock
+            .keys()
+            .filter(|k| k.as_str() == norm || k.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for k in keys {
+            if lock.remove(&k).is_some() {
+                removed_paths.push(k);
+            }
+        }
+    }
+    let count = removed_paths.len();
+    for p in removed_paths {
+        mark_vfs_dirty(p);
+    }
+    count
+}
+
+pub fn vfs_rename(from: &str, to: &str) -> bool {
+    let from_norm = norm_vfs_path(from);
+    let to_norm = norm_vfs_path(to);
+    if from_norm.is_empty() || to_norm.is_empty() || from_norm == to_norm {
+        return false;
+    }
+    let mut dirty = Vec::new();
+    {
+        let mut lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(data) = lock.remove(&from_norm) {
+            lock.insert(to_norm.clone(), data);
+            dirty.push(from_norm);
+            dirty.push(to_norm);
+        } else {
+            let from_prefix = format!("{}/", from_norm.trim_end_matches('/'));
+            let to_prefix = format!("{}/", to_norm.trim_end_matches('/'));
+            let matching: Vec<String> = lock
+                .keys()
+                .filter(|k| k.starts_with(&from_prefix))
+                .cloned()
+                .collect();
+            for old_key in matching {
+                if let Some(data) = lock.remove(&old_key) {
+                    let rel = &old_key[from_prefix.len()..];
+                    let new_key = format!("{to_prefix}{rel}");
+                    lock.insert(new_key.clone(), data);
+                    dirty.push(old_key);
+                    dirty.push(new_key);
+                }
+            }
+        }
+    }
+    let moved = !dirty.is_empty();
+    for p in dirty {
+        mark_vfs_dirty(p);
+    }
+    moved
+}
+
+/// Drain and return all normalized VFS paths created, modified, renamed, or removed.
+pub fn vfs_take_dirty() -> Vec<String> {
+    let mut lock = VFS_DIRTY.lock().unwrap_or_else(PoisonError::into_inner);
+    let out: Vec<String> = lock.iter().cloned().collect();
+    lock.clear();
+    out
+}
+
+pub fn vfs_clear_dirty() {
+    VFS_DIRTY.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
 pub fn vfs_read(path: &Path) -> Option<Vec<u8>> {
-    let s = path.to_str()?.trim_start_matches('.').trim_start_matches('/').replace('\\', "/");
+    let s = norm_vfs_path(path.to_str()?);
     let lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(b) = lock.get(&s) {
         return Some(b.clone());
@@ -238,7 +360,7 @@ impl PreparedFiles {
         let index = &bytes[HEADER..index_end as usize];
         let (_written_root, rest) = index.split_at(pad(root_len) as usize);
         let (source, rest) = rest.split_at(pad(source_len) as usize);
-        vfs_write("horizon-resources.json", source[..source_len as usize].to_vec());
+        vfs_write_clean("horizon-resources.json", source[..source_len as usize].to_vec());
         let (raw_entries, pool) = rest.split_at(index_len as usize);
         let Ok(names_str) = std::str::from_utf8(&pool[..pool_len as usize]) else {
             return Ok(None);

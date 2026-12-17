@@ -6108,6 +6108,90 @@ impl Game<'_> {
         self.capture_loaded_world();
     }
 
+    fn player_movement_keys(&self, loading: bool) -> Keys {
+        let stick = self.input_move();
+        let playing = self.screen == Screen::Playing && !loading && !self.dialog_open();
+        let held = |action| playing && self.keys.held(action);
+        let mut keys = Keys {
+            forward: held(Action::Forward),
+            backward: held(Action::Back),
+            left: held(Action::Left),
+            right: held(Action::Right),
+            jump: held(Action::Jump),
+            shift: held(Action::Sneak),
+            sprint: held(Action::Sprint),
+            analog: None,
+        }
+        .with_stick(stick.filter(|_| playing));
+        if self.integrated.is_none() && self.server_address().is_some() {
+            keys.analog = None;
+        }
+        let [mut strafe, mut forward] = keys.direction();
+        let original = [strafe, forward];
+        self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
+        if [strafe, forward] != original {
+            if forward != original[1] {
+                keys.forward = forward > 0.0;
+                keys.backward = forward < 0.0;
+            }
+            if strafe != original[0] {
+                keys.left = strafe > 0.0;
+                keys.right = strafe < 0.0;
+            }
+            keys.analog = Some([strafe, forward]);
+        }
+        keys
+    }
+
+    /// Tick local player physics and WASD/Space movement when running singleplayer
+    /// directly without a separate `remote` client (e.g. `wasm32`).
+    pub(super) fn tick_local_player_motion(&mut self) -> Result<()> {
+        let entity_collisions = self.player_entity_collisions();
+        let sprint_window = self.settings.sprint_window;
+        let Some(player) = self.player.as_ref() else {
+            return Ok(());
+        };
+        let (cx, cz) = (
+            (player.position.x.floor() as i32) >> 4,
+            (player.position.z.floor() as i32) >> 4,
+        );
+        if !self.streaming.is_lit(cx, cz) {
+            return Ok(());
+        }
+        let keys = if self.controls_camera() {
+            self.player_movement_keys(false)
+        } else {
+            Keys::default()
+        };
+        let dead = self.screen == Screen::Dead;
+        if let Some(player) = self.player.as_mut() {
+            self.previous_position = player.position;
+        }
+        self.sync_player_body();
+        if let Some(player) = self.player.as_mut()
+            && !dead
+            && self.sleeping.is_none()
+            && self.riding.is_none()
+        {
+            player.client_side = false;
+            MotionWorld {
+                entities: &entity_collisions,
+                player,
+                scene: &mut self.world,
+                assets: &self.pack.assets,
+                collision_binding: self.collision,
+                resources: self.motion,
+                health: &self.health_resources,
+            }
+            .controlled_simulation_tick_with_sprint_window(keys, sprint_window)?;
+            player.events.clear();
+            self.previous_eye = self.eye;
+            self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
+        }
+        self.tick_player_model();
+        Ok(())
+    }
+
     /// One client tick while connected (Minecraft.tick with a ClientLevel).
     pub(super) fn tick_remote(&mut self) -> Result<()> {
         self.tick_remote_level()?;
@@ -6275,7 +6359,6 @@ impl Game<'_> {
             }
             return Ok(());
         }
-        let stick = self.input_move();
         if self.player.is_none() {
             return Ok(());
         }
@@ -6284,40 +6367,7 @@ impl Game<'_> {
             .remote
             .as_ref()
             .is_some_and(|r| r.level_load.is_active());
-        let playing = self.screen == Screen::Playing && !loading && !self.dialog_open();
-        let held = |action| playing && self.keys.held(action);
-        let mut keys = Keys {
-            forward: held(Action::Forward),
-            backward: held(Action::Back),
-            left: held(Action::Left),
-            right: held(Action::Right),
-            jump: held(Action::Jump),
-            shift: held(Action::Sneak),
-            sprint: held(Action::Sprint),
-            analog: None,
-        }
-        .with_stick(stick.filter(|_| playing));
-        // On a server (not this game's own server thread), the stick moves as the keys it sets do
-        // (`KeyboardInput.tick`: 8 directions, full speed). The server only hears those keys
-        // (`ServerboundPlayerInputPacket`), and an anticheat that predicts from them pulls back
-        // a player moving at the stick's own angle and speed.
-        if self.integrated.is_none() && self.server_address().is_some() {
-            keys.analog = None;
-        }
-        let [mut strafe, mut forward] = keys.direction();
-        let original = [strafe, forward];
-        self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
-        if [strafe, forward] != original {
-            if forward != original[1] {
-                keys.forward = forward > 0.0;
-                keys.backward = forward < 0.0;
-            }
-            if strafe != original[0] {
-                keys.left = strafe > 0.0;
-                keys.right = strafe < 0.0;
-            }
-            keys.analog = Some([strafe, forward]);
-        }
+        let mut keys = self.player_movement_keys(loading);
         let input = u8::from(keys.forward)
             | u8::from(keys.backward) << 1
             | u8::from(keys.left) << 2
