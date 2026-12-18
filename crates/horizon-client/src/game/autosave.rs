@@ -57,6 +57,42 @@ impl Game<'_> {
             &self.world_root,
             self.options.execution_role,
         )?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let non_empty_slots = self
+                .level
+                .inventory
+                .iter()
+                .filter(|(_, _, count, _)| *count > 0)
+                .count();
+            let pos = self.level.position.unwrap_or([0.0, 0.0, 0.0]);
+            let uuid = self
+                .level
+                .player_uuid
+                .map(|u| format!("{:08x}-{:08x}-{:08x}-{:08x}", u[0] as u32, u[1] as u32, u[2] as u32, u[3] as u32))
+                .unwrap_or_else(|| "none".to_string());
+            let player_file = self
+                .world_root
+                .join("players")
+                .join("data")
+                .join(format!("{}.dat", horizon_client::save::uuid_text(self.level.player_uuid.unwrap_or([0; 4]))));
+            let disk_has_pos = horizon_client::save::read_dat(&player_file)
+                .and_then(|t| t.get("Pos").cloned())
+                .is_some();
+            log::info!(
+                "[Clouds PlayerSave] root={} role_player={} disk_has_pos={} dirty_len={} uuid={} pos=({:.2}, {:.2}, {:.2}) health={:.1} inv_slots={}",
+                self.world_root.display(),
+                self.options.execution_role.writes_singleplayer_player(),
+                disk_has_pos,
+                horizon_core::prepared_files::vfs_dirty_len(),
+                uuid,
+                pos[0],
+                pos[1],
+                pos[2],
+                self.level.health,
+                non_empty_slots
+            );
+        }
         // PlayerEvent.SaveToFile for the owner, once level.dat is written.
         if let Some((uuid, name)) = stored_owner {
             let directory = horizon_client::lan::playerdata::directory(&self.world_root);

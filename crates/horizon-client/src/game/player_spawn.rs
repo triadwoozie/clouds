@@ -81,6 +81,24 @@ impl Game<'_> {
         player.yaw = self.yaw;
         let entering = self.restore_player_state;
         player.load_saved_state_once(&mut self.restore_player_state, &self.level)?;
+        #[cfg(target_arch = "wasm32")]
+        if entering {
+            let non_empty_slots = self.inventory.iter().filter(|s| s.is_some()).count();
+            let uuid = self
+                .level
+                .player_uuid
+                .map(|u| format!("{:08x}-{:08x}-{:08x}-{:08x}", u[0] as u32, u[1] as u32, u[2] as u32, u[3] as u32))
+                .unwrap_or_else(|| "none".to_string());
+            log::info!(
+                "[Clouds PlayerLoad] uuid={} pos=({:.2}, {:.2}, {:.2}) health={:.1} inv_slots={}",
+                uuid,
+                player.position.x,
+                player.position.y,
+                player.position.z,
+                player.health.health(),
+                non_empty_slots
+            );
+        }
         let spectator = self.mode == horizon_client::command::args::GameMode::Spectator;
         player.may_fly = self.creative || spectator;
         player.invulnerable = self.creative || spectator;

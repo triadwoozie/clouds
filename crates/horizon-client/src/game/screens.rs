@@ -819,6 +819,43 @@ impl Game<'_> {
         self.ui.death_text = None;
         // LocalPlayer.respawn: KeyMapping.resetToggleKeys.
         self.toggles.respawn();
+        if self.remote.is_none() {
+            self.screen = Screen::Playing;
+            self.ui.death_time = 0;
+            self.ui.died_at = None;
+            self.ui.death_confirm = None;
+            self.potions.effects.list.clear();
+            if !self.ui.rules.bool("keep_inventory") {
+                self.inventory.fill(None);
+                self.armor = [None, None, None, None];
+                self.offhand = None;
+            }
+            let spawn_pos = self
+                .respawn_config
+                .map(|c| {
+                    super::Vec3::new(
+                        f64::from(c.pos[0]) + 0.5,
+                        f64::from(c.pos[1]) + 0.5,
+                        f64::from(c.pos[2]) + 0.5,
+                    )
+                })
+                .or(self.spawn)
+                .unwrap_or(super::Vec3::new(0.5, 65.0, 0.5));
+            if let Some(player) = self.player.as_mut() {
+                player.health.dead = false;
+                player.set_health(20.0, false)?;
+                player.health.food.food = 20;
+                player.health.food.saturation = 5.0;
+                player.fire_ticks = -20;
+                player.air = 300;
+                player.fall_distance = 0.0;
+                player.velocity = super::Vec3::ZERO;
+                player.position = spawn_pos;
+            }
+            self.previous_position = spawn_pos;
+            self.capture(true);
+            return Ok(());
+        }
         self.remote_respawn();
         Ok(())
     }

@@ -315,15 +315,18 @@ async function main() {
     }
     console.log('[test_wasm] Verified default guiScale:3 in options.txt.');
 
-    // Move player forward briefly with W so position changes before saving
+    // Click canvas to focus, then move player forward with W so position changes before saving
+    await cdp.clickAt(640, 360);
+    await sleep(200);
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 });
-    await sleep(600);
+    await sleep(800);
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 });
 
     // Trigger explicit save + VFS sync and verify > 0 saved files exist (including players/data/*.dat)
     await cdp.eval(`window.CloudsWeb.requestSave()`);
     await sleep(500);
-    await cdp.eval(`window.CloudsWeb.syncVfs()`);
+    const flushedCount = await cdp.eval(`window.CloudsWeb.syncVfs()`);
+    console.log('[test_wasm] syncVfs() flushed:', flushedCount);
     const savedFiles = await cdp.eval(`window.CloudsWeb.listFiles('saves/New World')`);
     const realFiles = (savedFiles || []).filter((p) => !p.endsWith('/.clouds_world'));
     console.log(`[test_wasm] Saved files in saves/New World (${realFiles.length}):`, realFiles.slice(0, 10));
@@ -335,6 +338,23 @@ async function main() {
       throw new Error('Expected players/data/<uuid>.dat in saves/New World');
     }
     console.log(`[test_wasm] Verified playerdata file saved: ${playerDataFiles[0]}`);
+    const { gunzipSync } = await import('node:zlib');
+    const preReloadHex = await cdp.eval(`(async () => {
+      const bytes = await window.CloudsWeb.readFile(${JSON.stringify(playerDataFiles[0])});
+      return bytes ? Array.from(bytes) : null;
+    })()`);
+    const preRaw = gunzipSync(Buffer.from(preReloadHex));
+    const vfsKeys = await cdp.eval(`window.CloudsWeb.vfsList('saves/New World')`);
+    const vfsBytes = await cdp.eval(`Array.from(window.CloudsWeb.vfsRead(${JSON.stringify(playerDataFiles[0])}) || [])`);
+    const vfsRaw = vfsBytes.length ? gunzipSync(Buffer.from(vfsBytes)) : Buffer.alloc(0);
+    console.log('[test_wasm] Pre-reload IDB Pos:', preRaw.includes(Buffer.from('Pos')), 'len:', preRaw.length, '| Rust VFS Pos:', vfsRaw.includes(Buffer.from('Pos')), 'len:', vfsRaw.length, '| Rust VFS keys:', vfsKeys);
+    console.log('[test_wasm] Rust VFS playerdat ascii:', vfsRaw.toString('latin1').replace(/[^\x20-\x7e]/g, '.'));
+
+    // Verify #btn-reload-game exists in top bar
+    const hasReloadBtn = await cdp.eval(`Boolean(document.getElementById('btn-reload-game'))`);
+    if (!hasReloadBtn) {
+      throw new Error('Expected #btn-reload-game in top bar');
+    }
 
     // Trigger Pause -> click "Save and Quit to Title" and assert #quit-modal does NOT appear
     console.log('[test_wasm] Opening pause menu and clicking Save and Quit to Title...');
@@ -347,6 +367,19 @@ async function main() {
       throw new Error('#quit-modal appeared after Save and Quit to Title');
     }
     console.log('[test_wasm] Save and Quit to Title returned cleanly without triggering #quit-modal.');
+
+    const savedPlayerLog = [...logs].reverse().find((l) => l.includes('[Clouds PlayerSave]'));
+    if (!savedPlayerLog) {
+      throw new Error('Expected [Clouds PlayerSave] log before reload');
+    }
+    console.log('[test_wasm] Captured saved player log:', savedPlayerLog);
+    const afterQuitFlush = await cdp.eval(`window.CloudsWeb.syncVfs()`);
+    console.log('[test_wasm] syncVfs() after Save&Quit flushed:', afterQuitFlush);
+    const afterQuitVfsBytes = await cdp.eval(`Array.from(window.CloudsWeb.vfsRead(${JSON.stringify(playerDataFiles[0])}) || [])`);
+    const afterQuitVfsRaw = afterQuitVfsBytes.length ? gunzipSync(Buffer.from(afterQuitVfsBytes)) : Buffer.alloc(0);
+    const afterQuitIdbBytes = await cdp.eval(`(async () => { const b = await window.CloudsWeb.readFile(${JSON.stringify(playerDataFiles[0])}); return b ? Array.from(b) : []; })()`);
+    const afterQuitIdbRaw = afterQuitIdbBytes.length ? gunzipSync(Buffer.from(afterQuitIdbBytes)) : Buffer.alloc(0);
+    console.log('[test_wasm] After Save&Quit Rust VFS Pos:', afterQuitVfsRaw.includes(Buffer.from('Pos')), 'len:', afterQuitVfsRaw.length, '| IDB Pos:', afterQuitIdbRaw.includes(Buffer.from('Pos')), 'len:', afterQuitIdbRaw.length);
 
     // Reload page, open Options -> World Saves, and verify TestWorld still shows > 0 files
     console.log('[test_wasm] Reloading page to verify world persistence in Options & Worlds...');
@@ -380,7 +413,28 @@ async function main() {
       throw new Error('Expected non-empty exported .zip containing level.dat');
     }
 
-    // Verify Offline Account Switcher + clouds_settings_v1 persistence
+    // Verify players/data/<uuid>.dat is non-empty AFTER reload
+    const postReloadPlayerData = await cdp.eval(`(async () => {
+      const files = await window.CloudsWeb.listFiles('saves/New World/players/data');
+      if (!files || files.length === 0) return { count: 0, size: 0 };
+      const bytes = await window.CloudsWeb.readFile(files[0]);
+      return { count: files.length, path: files[0], size: bytes?.byteLength || 0 };
+    })()`);
+    console.log('[test_wasm] Post-reload playerdata check:', postReloadPlayerData);
+    if (!postReloadPlayerData.count || postReloadPlayerData.size <= 0) {
+      throw new Error(`Expected non-empty players/data/*.dat after reload, got ${JSON.stringify(postReloadPlayerData)}`);
+    }
+    const playerDatHex = await cdp.eval(`(async () => {
+      const files = await window.CloudsWeb.listFiles('saves/New World/players/data');
+      const bytes = await window.CloudsWeb.readFile(files[0]);
+      return Array.from(bytes);
+    })()`);
+    const rawNbt = gunzipSync(Buffer.from(playerDatHex));
+    console.log('[test_wasm] Post-reload playerdat contains "Pos":', rawNbt.includes(Buffer.from('Pos')), 'len:', rawNbt.length);
+
+    // Re-enter "New World" and assert [Clouds PlayerLoad] matches [Clouds PlayerSave]
+    const loadLogStartIdx = logs.length;
+    // Verify Offline Account Switcher + clouds_settings_v1 persistence before re-entering world
     await cdp.eval(`(() => {
       document.getElementById('tab-accounts').click();
       const inp = document.getElementById('input-add-account');
@@ -402,6 +456,43 @@ async function main() {
     if (keybindCount < 21) {
       throw new Error(`Expected >= 21 keybinds (including hotbar 1-9, drop, zoom), got ${keybindCount}`);
     }
+
+    // Switch back to CloudWalker so New World loads the same player UUID
+    await cdp.eval(`(() => {
+      const cfg = JSON.parse(localStorage.getItem('clouds_settings_v1') || '{}');
+      cfg.username = 'CloudWalker';
+      localStorage.setItem('clouds_settings_v1', JSON.stringify(cfg));
+      window.CloudsWeb.config.username = 'CloudWalker';
+      document.getElementById('btn-close-options').click();
+      window.CloudsWeb.config.bootToTitle = false;
+      window.CloudsWeb.config.worldName = 'New World';
+      document.getElementById('btn-play-clouds').click();
+    })()`);
+    await waitUntil(
+      () => logs.slice(loadLogStartIdx).some((l) => l.includes('[Clouds PlayerLoad]')),
+      'PlayerLoad log after re-entering New World',
+      60000,
+    );
+    const loadedPlayerLog = [...logs.slice(loadLogStartIdx)].reverse().find((l) => l.includes('[Clouds PlayerLoad]'));
+    console.log('[test_wasm] Captured loaded player log:', loadedPlayerLog);
+    const parsePlayerLog = (line) => {
+      const m = line.match(/uuid=(\S+)\s+pos=\(([^)]+)\)\s+health=(\S+)\s+inv_slots=(\d+)/);
+      return m ? { uuid: m[1], pos: m[2], health: m[3], inv_slots: m[4] } : null;
+    };
+    const savedParsed = parsePlayerLog(savedPlayerLog);
+    const loadedParsed = parsePlayerLog(loadedPlayerLog);
+    if (!savedParsed || !loadedParsed) {
+      throw new Error(`Failed to parse player logs: saved=${savedPlayerLog} loaded=${loadedPlayerLog}`);
+    }
+    if (
+      savedParsed.uuid !== loadedParsed.uuid ||
+      savedParsed.pos !== loadedParsed.pos ||
+      savedParsed.health !== loadedParsed.health ||
+      savedParsed.inv_slots !== loadedParsed.inv_slots
+    ) {
+      throw new Error(`Player save/load mismatch! saved=${JSON.stringify(savedParsed)} loaded=${JSON.stringify(loadedParsed)}`);
+    }
+    console.log('[test_wasm] Verified saved player state == loaded player state:', loadedParsed);
 
     if (exceptions.length > 0) {
       throw new Error(`Uncaught browser exceptions: ${exceptions.join(' | ')}`);

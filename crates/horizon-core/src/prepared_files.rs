@@ -232,6 +232,10 @@ pub fn vfs_clear_dirty() {
     VFS_DIRTY.lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
+pub fn vfs_dirty_len() -> usize {
+    VFS_DIRTY.lock().unwrap_or_else(PoisonError::into_inner).len()
+}
+
 /// List all saved world folders and their file counts directly from the in-memory VFS.
 pub fn vfs_list_saves() -> Vec<(String, usize)> {
     let lock = VFS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -545,6 +549,12 @@ pub fn open(root: &Path) -> Option<Arc<PreparedFiles>> {
 /// The file holding `path` (a file or folder under a prepared root) and
 /// `path` from that root; `None` when no root above it has a usable file.
 pub fn find(path: &Path) -> Option<(Arc<PreparedFiles>, String)> {
+    if let Some(s) = path.to_str() {
+        let norm = norm_vfs_path(s);
+        if norm == "saves" || norm.starts_with("saves/") {
+            return None;
+        }
+    }
     path.ancestors().skip(1).find_map(|root| {
         // Only a root holding one of the folders: no lookup for other paths.
         let rel = path.strip_prefix(root).ok()?;
@@ -560,6 +570,9 @@ pub fn find(path: &Path) -> Option<(Arc<PreparedFiles>, String)> {
 /// else from the disk.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
     let clean = path.to_str().unwrap_or("").trim_start_matches('.').trim_start_matches('/');
+    if let Some(bytes) = vfs_read(path).or_else(|| vfs_read(Path::new(clean))) {
+        return Ok(bytes);
+    }
     if let Some(files) = global_prepared() {
         if holds_file(clean) {
             if let Some(res) = files.read(clean) {
@@ -572,14 +585,10 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
             .read(&rel)
             .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into())),
         _ => {
-            if let Some(bytes) = vfs_read(path).or_else(|| vfs_read(Path::new(clean))) {
-                Ok(bytes)
-            } else {
-                #[cfg(target_arch = "wasm32")]
-                return Err(io::ErrorKind::NotFound.into());
-                #[cfg(not(target_arch = "wasm32"))]
-                fs::read(path)
-            }
+            #[cfg(target_arch = "wasm32")]
+            return Err(io::ErrorKind::NotFound.into());
+            #[cfg(not(target_arch = "wasm32"))]
+            fs::read(path)
         }
     }
 }
@@ -602,19 +611,18 @@ pub fn files_under(dir: &Path) -> Option<Vec<String>> {
 /// At most the first `max` bytes of `path`, from where [`read`] takes them:
 /// a header, without reading the whole file.
 pub fn read_head(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    if let Some(bytes) = vfs_read(path) {
+        let end = (max as usize).min(bytes.len());
+        return Ok(bytes[..end].to_vec());
+    }
     match find(path) {
         Some((files, rel)) if holds_file(&rel) => files
             .read_head(&rel, max)
             .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into())),
         _ => {
-            if let Some(bytes) = vfs_read(path) {
-                let end = (max as usize).min(bytes.len());
-                Ok(bytes[..end].to_vec())
-            } else {
-                let mut bytes = Vec::new();
-                io::Read::read_to_end(&mut io::Read::take(File::open(path)?, max), &mut bytes)?;
-                Ok(bytes)
-            }
+            let mut bytes = Vec::new();
+            io::Read::read_to_end(&mut io::Read::take(File::open(path)?, max), &mut bytes)?;
+            Ok(bytes)
         }
     }
 }

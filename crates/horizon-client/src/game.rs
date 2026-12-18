@@ -11249,6 +11249,32 @@ impl Game<'_> {
                         } else if self.player.is_none() || self.pause || self.keys.is_empty() {
                             let _ = self.save.pump_wasm_writes(1);
                         }
+                        {
+                            static LAST_META_SAVE_TICK: std::sync::atomic::AtomicU64 =
+                                std::sync::atomic::AtomicU64::new(0);
+                            let player_dirty = self.player.as_ref().is_some_and(|p| {
+                                self.level.position != Some([p.position.x, p.position.y, p.position.z])
+                            });
+                            let world_dirty = !self.world.modified.is_empty();
+                            if self.ticks > 0
+                                && self.ticks % 2400 == 0
+                                && (player_dirty || world_dirty)
+                                && LAST_META_SAVE_TICK.load(std::sync::atomic::Ordering::Relaxed)
+                                    != self.ticks
+                                && self.title.is_none()
+                                && self.remote.is_none()
+                                && self.player.is_some()
+                                && !self.pause
+                            {
+                                LAST_META_SAVE_TICK.store(
+                                    self.ticks,
+                                    std::sync::atomic::Ordering::Relaxed,
+                                );
+                                if self.save_game_metadata().is_ok() {
+                                    horizon_client::web_options::notify_web_save_complete();
+                                }
+                            }
+                        }
                         if horizon_client::web_options::take_web_pause_request()
                             && self.title.is_none()
                             && self.player.is_some()
@@ -11262,6 +11288,9 @@ impl Game<'_> {
                             self.screen = Screen::Paused;
                             self.pause_menu = true;
                             self.capture(false);
+                            if self.remote.is_none() && self.save_game_metadata().is_ok() {
+                                horizon_client::web_options::notify_web_save_complete();
+                            }
                         }
                     }
                     let ticked = Instant::now();

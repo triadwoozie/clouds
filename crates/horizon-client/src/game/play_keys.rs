@@ -53,6 +53,10 @@ impl Game<'_> {
                     self.screen = Screen::Paused;
                     self.pause_menu = true;
                     self.capture(false);
+                    #[cfg(target_arch = "wasm32")]
+                    if self.remote.is_none() && self.save_game_metadata().is_ok() {
+                        horizon_client::web_options::notify_web_save_complete();
+                    }
                 }
                 Screen::Creative => {
                     self.pad_clear_focus();

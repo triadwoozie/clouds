@@ -871,6 +871,7 @@ body.pointer-locked .hud-bar {
 
     <div class="hud-group">
       <button type="button" id="btn-open-options" class="btn btn--ghost btn--sm">Options</button>
+      <button type="button" id="btn-reload-game" class="btn btn--ghost btn--sm" title="Save &amp; reload page">Reload Game</button>
       <button type="button" id="btn-toggle-logs" class="btn btn--ghost btn--sm">Logs</button>
       <button type="button" id="btn-fullscreen" class="btn btn--secondary btn--sm" aria-label="Toggle fullscreen">Fullscreen</button>
     </div>
@@ -882,7 +883,6 @@ body.pointer-locked .hud-bar {
       <div class="modal-header">
         <div>
           <h1 id="onboarding-title" class="modal-title">Clouds 26.3</h1>
-          <p class="modal-subtitle">Play directly in your browser. Your game files stay private on this device.</p>
         </div>
       </div>
 
@@ -894,10 +894,7 @@ body.pointer-locked .hud-bar {
               <div style="font-weight: 600;">Game files ready</div>
               <div id="cached-summary" class="modal-subtitle" style="margin-top: 2px;">Detected assets in local storage</div>
             </div>
-            <div style="display: flex; gap: var(--space-2); align-items: center;">
-              <span class="status-chip status-chip--success">Ready</span>
-              <button type="button" id="btn-purge-assets" class="btn btn--danger btn--sm" title="Delete cached game resources from browser storage">Clear Files</button>
-            </div>
+            <button type="button" id="btn-purge-assets" class="btn btn--danger btn--sm" title="Delete cached game resources from browser storage">Clear Files</button>
           </div>
 
           <div class="row-actions">
@@ -919,7 +916,7 @@ body.pointer-locked .hud-bar {
             </div>
             <p class="drop-zone__title">Drop your <code>resources.zip</code> here</p>
             <p class="drop-zone__hint">
-              Unpacks your textures, sounds, and data once on this device. Nothing is uploaded.
+              Unpacks locally in your browser.
             </p>
             <input type="file" id="file-picker" accept=".zip,application/zip" hidden />
           </div>
@@ -952,10 +949,7 @@ body.pointer-locked .hud-bar {
   <div id="options-modal" class="overlay-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="options-title">
     <div class="modal-card modal-card--wide">
       <div class="modal-header">
-        <div>
-          <h2 id="options-title" class="modal-title" style="font-size: var(--text-lg);">Options &amp; Worlds</h2>
-          <p class="modal-subtitle">Changes apply to your game right away.</p>
-        </div>
+        <h2 id="options-title" class="modal-title" style="font-size: var(--text-lg);">Options &amp; Worlds</h2>
         <button type="button" id="btn-close-options" class="btn btn--ghost btn--sm" aria-label="Close options">Close</button>
       </div>
 
@@ -978,18 +972,12 @@ body.pointer-locked .hud-bar {
           </div>
 
           <div class="toggle-row">
-            <div>
-              <div style="font-weight: 500;">Creative Mode</div>
-              <div class="modal-subtitle" style="font-size: var(--text-xs);">Unlimited blocks and flight when launching directly</div>
-            </div>
+            <span style="font-weight: 500;">Creative Mode</span>
             <button type="button" id="toggle-creative" class="toggle-switch" role="switch" aria-checked="false" aria-label="Toggle Creative Mode"></button>
           </div>
 
           <div class="toggle-row">
-            <div>
-              <div style="font-weight: 500;">Title Screen First</div>
-              <div class="modal-subtitle" style="font-size: var(--text-xs);">Open Minecraft title screen with Singleplayer and Options menus</div>
-            </div>
+            <span style="font-weight: 500;">Title Screen First</span>
             <button type="button" id="toggle-boot-title" class="toggle-switch" role="switch" aria-checked="true" aria-label="Toggle Title Screen First"></button>
           </div>
 
@@ -1052,8 +1040,7 @@ body.pointer-locked .hud-bar {
         <!-- Offline Accounts Switcher Panel (IAS-style) -->
         <section id="panel-accounts" class="field-stack" role="tabpanel" aria-labelledby="tab-accounts" hidden>
           <div class="surface-panel">
-            <div style="font-weight: 600; margin-bottom: 4px;">Offline Account Switcher</div>
-            <div id="active-account-summary" class="modal-subtitle" style="font-size: var(--text-xs);">Active: CloudWalker</div>
+            <div id="active-account-summary" class="modal-subtitle" style="font-size: var(--text-xs); margin: 0;">Active: CloudWalker</div>
           </div>
           <div class="row-actions">
             <input type="text" id="input-add-account" class="input-text" maxlength="16" placeholder="Offline username (1-16 chars)…" style="flex: 1; min-width: 160px;" />
@@ -1065,7 +1052,7 @@ body.pointer-locked .hud-bar {
         <!-- Worlds Management Panel -->
         <section id="panel-worlds" class="field-stack" role="tabpanel" aria-labelledby="tab-worlds" hidden>
           <div class="row-between">
-            <span class="modal-subtitle" style="margin: 0; font-size: var(--text-xs);">Create worlds in-game via Singleplayer → Create New World.</span>
+            <span style="font-weight: 600;">Saved Worlds</span>
             <button type="button" id="btn-import-world" class="btn btn--secondary btn--lg">Import .zip</button>
             <input type="file" id="world-import-picker" accept=".zip,application/zip" hidden />
           </div>
@@ -1076,41 +1063,25 @@ body.pointer-locked .hud-bar {
         <!-- Storage Management Panel -->
         <section id="panel-storage" class="field-stack" role="tabpanel" aria-labelledby="tab-storage" hidden>
           <div class="surface-panel">
-            <div style="font-weight: 600; margin-bottom: var(--space-1);">Device Storage &amp; Save Diagnostics</div>
             <div class="modal-subtitle" id="storage-engine-info">Storage: Browser Files</div>
             <div class="modal-subtitle" id="storage-usage-info" style="margin-top: 4px;">Space used: Calculating...</div>
             <div class="modal-subtitle" id="storage-counts-info" style="margin-top: 4px;">Game files: 0 | World saves: 0</div>
             <div class="modal-subtitle" id="storage-save-diag" style="margin-top: 4px;">Saved keys: 0 | Last flush: Not flushed yet</div>
           </div>
 
-          <div class="field" style="margin-top: var(--space-3);">
-            <div style="font-weight: 500;">Reset Settings &amp; Keybinds</div>
-            <p class="modal-subtitle" style="font-size: var(--text-xs); margin-top: 2px;">
-              Restores default web settings, keybinds, and accessibility options without touching worlds or assets.
-            </p>
-            <div style="margin-top: var(--space-2);">
-              <button type="button" id="btn-reset-settings" class="btn btn--secondary">Reset Defaults</button>
-            </div>
+          <div class="row-between" style="margin-top: var(--space-2);">
+            <span style="font-weight: 500;">Reset Settings &amp; Keybinds</span>
+            <button type="button" id="btn-reset-settings" class="btn btn--secondary">Reset Defaults</button>
           </div>
 
-          <div class="field" style="margin-top: var(--space-3);">
-            <div style="font-weight: 500;">Clear Game Files</div>
-            <p class="modal-subtitle" style="font-size: var(--text-xs); margin-top: 2px;">
-              Deletes extracted Minecraft resources (textures, models, recipes, data) from browser storage. Your world saves will be preserved.
-            </p>
-            <div style="margin-top: var(--space-2);">
-              <button type="button" id="btn-purge-storage-assets" class="btn btn--danger">Clear Game Files</button>
-            </div>
+          <div class="row-between" style="margin-top: var(--space-2);">
+            <span style="font-weight: 500;">Clear Game Files</span>
+            <button type="button" id="btn-purge-storage-assets" class="btn btn--danger">Clear Game Files</button>
           </div>
 
-          <div class="field" style="margin-top: var(--space-3); border-top: 1px solid var(--border-subtle); padding-top: var(--space-3);">
-            <div style="font-weight: 500;">Reset Everything</div>
-            <p class="modal-subtitle" style="font-size: var(--text-xs); margin-top: 2px;">
-              Completely wipes all browser storage for Clouds, including cached resources AND all world saves.
-            </p>
-            <div style="margin-top: var(--space-2);">
-              <button type="button" id="btn-purge-storage-all" class="btn btn--danger">Reset All Data</button>
-            </div>
+          <div class="row-between" style="margin-top: var(--space-2); border-top: 1px solid var(--border-subtle); padding-top: var(--space-3);">
+            <span style="font-weight: 500;">Reset Everything</span>
+            <button type="button" id="btn-purge-storage-all" class="btn btn--danger">Reset All Data</button>
           </div>
         </section>
       </div>
@@ -1131,8 +1102,7 @@ body.pointer-locked .hud-bar {
   <!-- Quit Game Overlay -->
   <div id="quit-modal" class="overlay-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="quit-title">
     <div class="modal-card" style="max-width: 420px; text-align: center;">
-      <h2 id="quit-title" class="modal-title" style="font-size: var(--text-lg); margin-bottom: var(--space-2);">Game Closed</h2>
-      <p class="modal-subtitle" style="margin-bottom: var(--space-5);">Your world saves are stored in browser storage.</p>
+      <h2 id="quit-title" class="modal-title" style="font-size: var(--text-lg); margin-bottom: var(--space-4);">Game Closed</h2>
       <div class="row-actions" style="justify-content: center; gap: var(--space-3);">
         <button type="button" id="btn-relaunch-game" class="btn btn--primary btn--lg">Relaunch Game</button>
         <button type="button" id="btn-quit-worlds" class="btn btn--secondary btn--lg">Options &amp; Worlds</button>
@@ -2670,6 +2640,17 @@ body.pointer-locked .hud-bar {
 
     // HUD & Options
     document.getElementById('btn-open-options').addEventListener('click', () => openOptions('general'));
+    const btnReloadGame = document.getElementById('btn-reload-game');
+    if (btnReloadGame) {
+      btnReloadGame.addEventListener('click', async () => {
+        btnReloadGame.disabled = true;
+        btnReloadGame.textContent = 'Saving…';
+        try {
+          await requestSaveAndSync();
+        } catch (_) {}
+        window.location.reload();
+      });
+    }
     document.getElementById('btn-close-options').addEventListener('click', () => {
       els.optionsModal.hidden = true;
       if (engineStarted && els.pointerStatusPill && document.pointerLockElement !== canvas) {
@@ -2944,40 +2925,49 @@ body.pointer-locked .hud-bar {
   };
 
   async function syncDirtyVfsToStorage() {
-    if (!wasmLoaded || !activeVfs) return;
+    if (!wasmLoaded || !activeVfs) return 0;
     if (syncInFlight) return syncInFlight;
-    syncInFlight = (async () => {
+    const promise = (async () => {
       let flushed = 0;
-      try {
-        while (true) {
-          const dirtyPaths = clouds_vfs_take_dirty();
-          if (!dirtyPaths || dirtyPaths.length === 0) break;
-          for (const path of dirtyPaths) {
-            const data = clouds_vfs_read(path);
-            if (path === 'options.txt' && data !== undefined && data !== null) {
-              try {
-                window.CloudsWeb.saveOptionsTxt(new TextDecoder().decode(data));
-              } catch (_) {}
-            }
-            if (data !== undefined && data !== null) {
-              await activeVfs.writeFile(path, data);
-            } else {
-              await activeVfs.deletePath(path);
-            }
-            flushed++;
+      while (true) {
+        const dirtyPaths = clouds_vfs_take_dirty();
+        if (!dirtyPaths || dirtyPaths.length === 0) break;
+        for (const path of dirtyPaths) {
+          const data = clouds_vfs_read(path);
+          if (path === 'options.txt' && data !== undefined && data !== null) {
+            try {
+              window.CloudsWeb.saveOptionsTxt(new TextDecoder().decode(data));
+            } catch (_) {}
           }
+          if (data !== undefined && data !== null) {
+            await activeVfs.writeFile(path, data);
+          } else {
+            await activeVfs.deletePath(path);
+          }
+          flushed++;
         }
-        if (flushed > 0 && typeof window.CloudsWeb?.noteVfsFlush === 'function') {
-          window.CloudsWeb.noteVfsFlush(flushed);
-        }
-      } finally {
+      }
+      if (flushed > 0 && typeof window.CloudsWeb?.noteVfsFlush === 'function') {
+        window.CloudsWeb.noteVfsFlush(flushed);
+      }
+      return flushed;
+    })();
+    syncInFlight = promise;
+    try {
+      return await promise;
+    } catch (err) {
+      console.error('[Clouds VFS] syncDirtyVfsToStorage failed:', err);
+      throw err;
+    } finally {
+      if (syncInFlight === promise) {
         syncInFlight = null;
       }
-    })();
-    return syncInFlight;
+    }
   }
 
   window.CloudsWeb.syncVfs = syncDirtyVfsToStorage;
+  window.CloudsWeb.vfsList = (prefix) => clouds_vfs_list_prefix(prefix || '');
+  window.CloudsWeb.vfsRead = (path) => clouds_vfs_read(path);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -2987,11 +2977,17 @@ body.pointer-locked .hud-bar {
 
   window.addEventListener('pagehide', () => {
     window.CloudsWeb.refreshOptionsFromRust();
+    if (wasmLoaded && typeof window.CloudsWeb?.requestSave === 'function') {
+      window.CloudsWeb.requestSave();
+    }
     syncDirtyVfsToStorage().catch((err) => console.warn('[Clouds VFS] Sync on pagehide failed:', err));
   });
 
   window.addEventListener('beforeunload', () => {
     window.CloudsWeb.refreshOptionsFromRust();
+    if (wasmLoaded && typeof window.CloudsWeb?.requestSave === 'function') {
+      window.CloudsWeb.requestSave();
+    }
     syncDirtyVfsToStorage().catch(() => {});
   });
 

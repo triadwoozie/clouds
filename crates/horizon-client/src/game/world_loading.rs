@@ -164,6 +164,13 @@ impl WorldRequest {
                 .unwrap_or_default();
         let existing = Level::read(&save_root);
         let created = existing.is_none();
+        #[cfg(target_arch = "wasm32")]
+        log::info!(
+            "[Clouds WorldLoad] folder={:?} save_root={} created={}",
+            folder,
+            save_root.display(),
+            created
+        );
         let level = existing.unwrap_or_else(|| Level {
             name: name.unwrap_or(&folder).to_owned(),
             // WorldOptions.randomSeed when no seed was given.

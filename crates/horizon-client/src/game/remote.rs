@@ -6164,6 +6164,9 @@ impl Game<'_> {
             Keys::default()
         };
         let dead = self.screen == Screen::Dead;
+        if dead {
+            self.ui.death_time = self.ui.death_time.saturating_add(1);
+        }
         if let Some(player) = self.player.as_mut() {
             self.previous_position = player.position;
         }
@@ -6220,6 +6223,27 @@ impl Game<'_> {
                         _ => {}
                     }
                 }
+            }
+        }
+        if self.remote.is_none()
+            && self.screen != Screen::Dead
+            && self
+                .player
+                .as_ref()
+                .is_some_and(|p| p.health.dead_or_dying())
+        {
+            self.screen = Screen::Dead;
+            self.death_focus = None;
+            self.ui.death_time = 0;
+            self.ui.died_at = Some(Instant::now());
+            self.ui.death_confirm = None;
+            self.capture(false);
+            self.keys.clear();
+            let me = self.player_display_name();
+            let cause = self.combat_death_message_for(me);
+            self.ui.death_text = Some(cause.clone());
+            if self.ui.rules.bool("show_death_messages") {
+                self.chat_line(cause, horizon_client::chat::ChatSource::Server);
             }
         }
         Ok(())

@@ -3991,8 +3991,23 @@ impl Level {
         // PlayerDataStorage.load: the player's file, else its .dat_old.
         let owner = uuid.and_then(|u| {
             let name = uuid_text(u);
-            read_dat(&player_dir.join(format!("{name}.dat")))
-                .or_else(|| read_dat(&player_dir.join(format!("{name}.dat_old"))))
+            let p1 = player_dir.join(format!("{name}.dat"));
+            let p2 = player_dir.join(format!("{name}.dat_old"));
+            match try_read_dat(&p1) {
+                Ok(tag) => Some(tag),
+                Err(e1) => {
+                    #[cfg(target_arch = "wasm32")]
+                    log::warn!("[Clouds LevelRead] player dat {} failed: {:?}", p1.display(), e1);
+                    match try_read_dat(&p2) {
+                        Ok(tag) => Some(tag),
+                        Err(e2) => {
+                            #[cfg(target_arch = "wasm32")]
+                            log::warn!("[Clouds LevelRead] player dat_old {} failed: {:?}", p2.display(), e2);
+                            None
+                        }
+                    }
+                }
+            }
         });
         level.singleplayer_file = owner.is_some();
         let player = owner.or_else(|| data.get("Player").cloned());
@@ -4004,6 +4019,15 @@ impl Level {
         if let Some(p) = &player {
             level.read_player(p);
         }
+        #[cfg(target_arch = "wasm32")]
+        log::info!(
+            "[Clouds LevelRead] dir={} uuid={:?} owner_file={} pos={:?} world_spawn={:?}",
+            dir.display(),
+            uuid,
+            level.singleplayer_file,
+            level.position,
+            level.world_spawn
+        );
         level.player_extra = player;
         Some(level)
     }
