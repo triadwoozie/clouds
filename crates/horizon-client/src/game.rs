@@ -11226,7 +11226,10 @@ impl Game<'_> {
                                 self.set_mode(target);
                             }
                         }
-                        if horizon_client::web_options::take_web_skin_update() {
+                        if self.remote.is_some()
+                            && self.player_model.is_some()
+                            && horizon_client::web_options::take_web_skin_update()
+                        {
                             self.update_remote_skins();
                         }
                         if self
