@@ -17,6 +17,9 @@ if (typeof window === 'undefined') {
     if (request.cache === "only-if-cached" && request.mode !== "same-origin") {
       return;
     }
+    if (request.url.includes("/__clouds_assets/")) {
+      return;
+    }
     event.respondWith(
       fetch(request).then((response) => {
         if (response.status === 0) {

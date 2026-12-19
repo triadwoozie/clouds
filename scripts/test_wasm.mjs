@@ -24,7 +24,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const PORT = process.env.CLOUDS_TEST_PORT || '8080';
 const CDP_PORT = process.env.CDP_PORT || '9222';
 const URL = `http://127.0.0.1:${PORT}/`;
-const RESOURCES_ZIP = process.env.CLOUDS_RESOURCES_ZIP || path.join(os.homedir(), 'Downloads', 'resources.zip');
+const RESOURCE_VERSION = process.env.CLOUDS_RESOURCE_VERSION || 'no-audio';
 const BRAVE_BIN = process.env.BRAVE_BIN || '/usr/bin/brave-origin';
 
 const FORBIDDEN_LOG_PATTERNS = [
@@ -126,9 +126,6 @@ async function waitUntil(fn, description, timeoutMs = 45000, intervalMs = 250) {
 }
 
 async function main() {
-  if (!fs.existsSync(RESOURCES_ZIP)) {
-    throw new Error(`Missing resources zip at ${RESOURCES_ZIP}`);
-  }
   if (!fs.existsSync(BRAVE_BIN)) {
     throw new Error(`Missing browser binary at ${BRAVE_BIN}`);
   }
@@ -159,6 +156,12 @@ async function main() {
     serverProc = spawn('python3', ['serve.py', PORT], {
       cwd: REPO_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    serverProc.stderr.on('data', (d) => {
+      const s = d.toString();
+      if (s.includes('__clouds_assets') || s.includes('404') || s.includes('502') || s.includes('Error')) {
+        console.log(`[serve.py] ${s.trim()}`);
+      }
     });
     await waitForServer(URL);
 
@@ -221,31 +224,19 @@ async function main() {
 
     await cdp.send('Page.navigate', { url: URL });
 
-    // Wait for page UI ready (after any coi-serviceworker reload) and upload resources.zip
+    // Wait for COI reload + Play UI ready, then auto-pull via dropdown
     await sleep(1000);
     await waitUntil(
-      () => cdp.eval(`document.readyState === 'complete' && Boolean(document.getElementById('file-picker')) && Boolean(window.CloudsWeb)`),
-      '#file-picker ready',
+      () => cdp.eval(`window.crossOriginIsolated === true && document.readyState === 'complete' && Boolean(document.getElementById('select-resource-version')) && Boolean(window.CloudsWeb)`),
+      'COI-isolated Play section dropdown ready',
+      30000,
     );
-    const doc = await cdp.send('DOM.getDocument', { depth: -1 });
-    const picker = await cdp.send('DOM.querySelector', {
-      nodeId: doc.root.nodeId,
-      selector: '#file-picker',
-    });
-    if (!picker.nodeId) {
-      throw new Error('Could not find #file-picker in DOM');
-    }
-    await cdp.send('DOM.setFileInputFiles', {
-      nodeId: picker.nodeId,
-      files: [RESOURCES_ZIP],
-    });
-    console.log('[test_wasm] Uploaded resources.zip, waiting for ingestion...');
-
-    await waitUntil(
-      () => cdp.eval(`!document.getElementById('view-cached-ready')?.hidden`),
-      'resources.zip ingestion complete',
-      60000,
-    );
+    await cdp.eval(`(() => {
+      const sel = document.getElementById('select-resource-version');
+      sel.value = ${JSON.stringify(RESOURCE_VERSION)};
+      sel.dispatchEvent(new Event('change'));
+    })()`);
+    console.log(`[test_wasm] Selected resource version: ${RESOURCE_VERSION}`);
 
     // Verify AudioContext can initialize cleanly on user gesture
     const audioState = await cdp.eval(`(() => {
@@ -272,8 +263,22 @@ async function main() {
       window.CloudsWeb.config.worldName = 'New World';
     })()`);
 
-    console.log('[test_wasm] Launching game into "New World"...');
+    console.log('[test_wasm] Clicking Play to auto-pull resources & launch "New World"...');
     await cdp.eval(`document.getElementById('btn-play-clouds').click()`);
+
+    await waitUntil(
+      () => cdp.eval(`(() => {
+        const cfg = JSON.parse(localStorage.getItem('clouds_settings_v1') || '{}');
+        const errHidden = document.getElementById('error-modal')?.hidden;
+        if (!errHidden) {
+          throw new Error('Error modal: ' + (document.getElementById('error-message')?.textContent || ''));
+        }
+        return cfg.resourceRelease === '1.0' && cfg.resourceVersion === ${JSON.stringify(RESOURCE_VERSION)};
+      })()`),
+      `resources (${RESOURCE_VERSION}) pulled & stored`,
+      90000,
+    );
+    console.log(`[test_wasm] Resources (${RESOURCE_VERSION}) pulled & stored.`);
 
     await waitUntil(
       () => logs.some((l) => l.includes('Game engine ready.')),

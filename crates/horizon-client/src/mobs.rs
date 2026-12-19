@@ -1386,6 +1386,7 @@ pub struct Mob {
     pub glowing: bool,
     pub air: i32,
     pub last_hurt: f32,
+    pub last_hurt_was_fire: bool,
     /// `LivingEntity.getAbsorptionAmount`: golden hearts that soak damage before health.
     pub absorption: f32,
     /// Tenths of absorbed damage a player's hit dealt, which the attack awards as
@@ -3105,6 +3106,7 @@ impl Mob {
             glowing: false,
             air: 300,
             last_hurt: 0.0,
+            last_hurt_was_fire: false,
             absorption: 0.0,
             dealt_absorbed: 0,
             last_damage: None,
@@ -3474,7 +3476,8 @@ impl Mob {
         // with `lastHurt` by this incoming amount, before armor and Resistance,
         // and `actuallyHurt` gets only what it adds.
         let incoming = amount;
-        let cooldown = self.invulnerable as f32 > 10.0;
+        let fire_tick_cooldown = self.last_hurt_was_fire && !source.no_knockback();
+        let cooldown = self.invulnerable as f32 > 10.0 && !fire_tick_cooldown;
         if cooldown {
             if incoming <= self.last_hurt {
                 return false;
@@ -3550,10 +3553,15 @@ impl Mob {
                 taken = self.hurt_health(through, &source);
             }
             self.last_hurt = incoming;
+            self.last_hurt_was_fire = false;
             knock = false;
             amount
         } else {
             self.last_hurt = incoming;
+            self.last_hurt_was_fire = matches!(
+                source.kind,
+                DamageKind::OnFire | DamageKind::InFire | DamageKind::Campfire | DamageKind::HotFloor
+            );
             self.invulnerable = 20;
             if absorbed {
                 self.hurt_wolf_armor(amount);

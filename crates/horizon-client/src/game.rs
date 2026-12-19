@@ -3633,10 +3633,10 @@ impl Game<'_> {
         player.respiration = respiration;
         player.glider = glider;
         // On someone else's server the glide flag is the server's
-        // (`DATA_SHARED_FLAGS_ID`, applied by the SetEntityData handler); the
-        // game's own integrated server has no such round trip, so the client
-        // keeps predicting the clear a tick after the landing glide.
-        player.server_owns_glide = self.integrated.is_none();
+        // (`DATA_SHARED_FLAGS_ID`, applied by the SetEntityData handler); in
+        // singleplayer (either integrated server or standalone/WASM) the client
+        // predicts the clear immediately when the glide stops.
+        player.server_owns_glide = self.remote.is_some() && self.integrated.is_none();
         let _ = player.set_sleeping(sleeping);
         player.leather_boots = leather_boots;
         player.freeze_immune = freeze_immune;
@@ -5726,6 +5726,7 @@ impl Game<'_> {
                 self.find_entity_portals();
                 self.resolve_arrivals();
             });
+            self.tick_standalone_player_portal()?;
         }
         // The rest of the tick's spawns join, and what left is told of.
         span("mods_joins_flush", || self.native_joins_flush(false, 0));
@@ -11212,9 +11213,17 @@ impl Game<'_> {
                             let web_creative = horizon_client::web_options::CREATIVE
                                 .load(std::sync::atomic::Ordering::Relaxed);
                             self.options.creative = web_creative;
-                            if self.title.is_none() && self.remote.is_none() {
-                                self.creative = web_creative;
-                                self.level.creative = web_creative;
+                            if self.title.is_none()
+                                && self.remote.is_none()
+                                && self.creative != web_creative
+                            {
+                                use horizon_client::command::args::GameMode;
+                                let target = if web_creative {
+                                    GameMode::Creative
+                                } else {
+                                    GameMode::Survival
+                                };
+                                self.set_mode(target);
                             }
                         }
                         if self

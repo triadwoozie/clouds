@@ -1818,6 +1818,10 @@ impl Game<'_> {
     /// `AbstractChestBoat.remove`: destroying removals spill the live inventory.
     pub(super) fn kill_boat(&mut self, id: u32) {
         if let Some(i) = self.boats.iter().position(|b| b.id == id) {
+            self.eject_boat_mobs(i, true);
+            if self.riding == Some(id) {
+                self.dismount(i);
+            }
             self.release_vehicle_container(id);
             self.unpack_boat_loot(i, false);
             let b = self.boats.remove(i);
@@ -1848,6 +1852,9 @@ impl Game<'_> {
             self.native_vehicle_destroy("boat", at);
             self.eject_boat_mobs(i, true);
             let id = self.boats[i].id;
+            if self.riding == Some(id) {
+                self.dismount(i);
+            }
             self.release_vehicle_container(id);
             self.unpack_boat_loot(i, false);
             let b = self.boats.remove(i);

@@ -5616,6 +5616,7 @@ impl Game<'_> {
                         self.spawn_mob_raw("minecraft:endermite", [from.x, from.y, from.z], false);
                     }
                     // ServerPlayer.teleport: removeVehicle before the placement.
+                    let from_pos = self.player.as_ref().map(|p| p.position);
                     self.stop_riding();
                     if let Some(pl) = self.player.as_mut() {
                         pl.position = to;
@@ -5623,6 +5624,10 @@ impl Game<'_> {
                         pl.fall_distance = 0.0;
                         pl.impulse.reset();
                         pl.teleported = true;
+                    }
+                    if let Some(old) = from_pos {
+                        let ctx = self.who_context(Some(Who::Player), None);
+                        self.post_game_event("minecraft:teleport", [old.x, old.y, old.z], ctx);
                     }
                     if self.lan_acting.is_some() {
                         horizon_client::lan::hub::teleport_cause(Some("ender_pearl"));

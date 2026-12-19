@@ -1111,16 +1111,19 @@ impl MotionWorld<'_, '_, '_> {
             if self.player.velocity.y > -0.5 && self.player.fall_distance > 1.0 {
                 self.player.fall_distance = 1.0;
             }
-            // canGlide alone: water and lava don't end a glide, levitation does.
+            // Stop gliding immediately when the elytra is removed/broken,
+            // the player touches ground, enters water, starts flying, or has levitation.
             let still = self.player.glider
                 && !self.player.ground.on_ground
                 && !self.player.flying
-                && self.player.status.levitation.is_none();
+                && self.player.status.levitation.is_none()
+                && !self.player.fluids.was_touching_water;
             if !still {
                 // The server clears the flag; a client of one waits for its
                 // synced data (the SetEntityData handler sets fall_flying).
                 if !self.player.server_owns_glide {
-                    self.player.glide_ending = true;
+                    self.player.fall_flying = false;
+                    self.player.glide_ending = false;
                 }
             } else if (self.player.fall_fly_ticks + 1) % 10 == 0
                 && ((self.player.fall_fly_ticks + 1) / 10) % 2 == 0

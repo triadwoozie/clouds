@@ -106,7 +106,8 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let b = self.b;
         let fluid = match content {
             BucketContent::Powder => {
-                if self.is_in_valid_bounds(pos) && b.is_air(self.state(pos)) {
+                let state = self.state(pos);
+                if self.is_in_valid_bounds(pos) && (b.is_air(state) || b.is_replaceable(state)) {
                     let snow = b.table.default_state(b.named.powder_snow);
                     self.set_block_and_update(pos, snow);
                     // SolidBucketItem.emptyContents: one FLUID_PLACE, then the place sound.

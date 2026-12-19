@@ -488,8 +488,12 @@ impl Game<'_> {
         mut host: Option<&mut LanHost>,
         target: Dim,
     ) -> Result<()> {
-        // A client holds no levels.
-        if self.options.execution_role.is_client() {
+        let standalone_local = self.remote.is_none()
+            && self.integrated.is_none()
+            && self.options.dedicated.is_none()
+            && self.options.execution_role.is_client();
+        // A remote client holds no levels.
+        if self.options.execution_role.is_client() && !standalone_local {
             return Ok(());
         }
         if target != self.dim {
@@ -528,9 +532,22 @@ impl Game<'_> {
             p.idle = 0;
             let left = std::mem::replace(&mut self.dim, target);
             self.levels.parked.insert(left, p);
-            if opened {
+            if standalone_local {
+                self.stop_sounds_for_new_level();
+                self.clear_lod();
+                self.pending_uploads.clear();
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.clear_sections(self.world.layout());
+                }
+                self.streaming.sky_light = self.dimension_type().height.has_skylight;
+                self.streaming.nether_shading = self.nether_lighting();
+                self.portals.clear_client_inside();
+                self.apply_settings();
+            } else if opened {
                 // The new streaming's radius and meshing options.
                 self.apply_settings();
+            }
+            if opened {
                 // A mod's tickets held for the level while it was closed.
                 self.native_chunk_tickets_opened();
                 self.native_level_opened(target);

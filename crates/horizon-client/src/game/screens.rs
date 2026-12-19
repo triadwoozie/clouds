@@ -830,17 +830,30 @@ impl Game<'_> {
                 self.armor = [None, None, None, None];
                 self.offhand = None;
             }
-            let spawn_pos = self
-                .respawn_config
-                .map(|c| {
-                    super::Vec3::new(
-                        f64::from(c.pos[0]) + 0.5,
-                        f64::from(c.pos[1]) + 0.5,
-                        f64::from(c.pos[2]) + 0.5,
-                    )
-                })
-                .or(self.spawn)
-                .unwrap_or(super::Vec3::new(0.5, 65.0, 0.5));
+            let mut spawn_rot = None;
+            let spawn_pos = if let Some(c) = self.respawn_config {
+                match self.resolve_server_respawn(c) {
+                    Some((at, yaw, pitch)) => {
+                        spawn_rot = Some((yaw, pitch));
+                        at
+                    }
+                    None => {
+                        self.system_message(horizon_client::text::Text::translate(
+                            "block.minecraft.spawn.not_valid",
+                            &[],
+                        ));
+                        self.spawn.unwrap_or(super::Vec3::new(0.5, 65.0, 0.5))
+                    }
+                }
+            } else {
+                self.spawn.unwrap_or(super::Vec3::new(0.5, 65.0, 0.5))
+            };
+            let glider_worn = self.glider_worn();
+            let keep_flight = self.mode == horizon_client::command::args::GameMode::Spectator;
+            if let Some((yaw, pitch)) = spawn_rot {
+                self.yaw = yaw;
+                self.pitch = pitch;
+            }
             if let Some(player) = self.player.as_mut() {
                 player.health.dead = false;
                 player.set_health(20.0, false)?;
@@ -851,7 +864,21 @@ impl Game<'_> {
                 player.fall_distance = 0.0;
                 player.velocity = super::Vec3::ZERO;
                 player.position = spawn_pos;
+                if let Some((yaw, pitch)) = spawn_rot {
+                    player.yaw = yaw;
+                    player.pitch = pitch;
+                }
+                player.fall_flying = false;
+                player.glide_ending = false;
+                player.fall_fly_ticks = 0;
+                player.glider_wear = 0;
+                player.flying = keep_flight;
+                player.jump_trigger_time = 0;
+                player.was_jumping = false;
+                player.swimming = false;
+                player.glider = glider_worn;
             }
+            self.was_fall_flying = false;
             self.previous_position = spawn_pos;
             self.capture(true);
             return Ok(());

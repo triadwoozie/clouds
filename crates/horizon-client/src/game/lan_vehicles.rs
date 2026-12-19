@@ -286,10 +286,14 @@ impl Game<'_> {
         let cushion = self.cushions.iter().any(|c| c.id == vehicle);
         let seat = self.seat(vehicle).is_some();
         // The vehicle is gone (broken, in another level) or the rider died:
-        // its client drops it with the entity or the death screen.
+        // notify the client to dismount so it is never trapped in a stale ride.
         if dead || (boat.is_none() && !cart && !mount && !cushion && !seat) {
             let g = &mut host.hub.guests[gi];
             (g.vehicle, g.vehicle_good) = (None, None);
+            g.send(&C::SetPassengers(play::SetPassengers {
+                vehicle: vehicle as i32,
+                passengers: Vec::new(),
+            }));
             return;
         }
         let mut ejected = false;

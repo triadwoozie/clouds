@@ -121,8 +121,17 @@ pub(super) struct Portals {
     dirty: bool,
     /// Per-chunk portal palette masks, kept across ticks (portal_sections).
     pub(super) sections: horizon_client::portal_sections::PortalSections,
+    /// The player's pending cross-dimension Nether portal arrival in standalone singleplayer.
+    pending_player_portal: Option<Plan>,
     /// The attributes a respawn hands from the old player to the new one.
     pub(super) respawn_attributes: respawn_attributes::RespawnAttributes,
+}
+
+impl Portals {
+    pub(super) fn clear_client_inside(&mut self) {
+        self.client_inside = false;
+        self.client_was_inside = false;
+    }
 }
 
 fn rotate_y(v: Vec3, degrees: f32) -> Vec3 {
@@ -1339,11 +1348,18 @@ impl Game<'_> {
             } else {
                 let exit =
                     horizon_client::spans::time("exit_portal", || self.nether_exit_portal(&plan));
-                let Some(exit) = exit else {
-                    continue;
-                };
-                let (at, rotation) = self.arrival(&plan, exit);
-                (at, rotate_y(motion, -rotation), [yaw + rotation, pitch])
+                if let Some(exit) = exit {
+                    let (at, rotation) = self.arrival(&plan, exit);
+                    (at, rotate_y(motion, -rotation), [yaw + rotation, pitch])
+                } else {
+                    // Fall back to the scaled destination so the entity is never silently deleted.
+                    let at = Vec3::new(
+                        f64::from(plan.approximate.x) + 0.5,
+                        f64::from(plan.approximate.y),
+                        f64::from(plan.approximate.z) + 0.5,
+                    );
+                    (at, motion, [yaw, pitch])
+                }
             };
             let yaw_turn = yaw - was_yaw;
             if let Some(was) = horizon_client::entity_nbt::position(&tag) {
@@ -1503,6 +1519,7 @@ impl Game<'_> {
                 &*n,
                 "minecraft:air"
                     | "minecraft:cave_air"
+                    | "minecraft:void_air"
                     | "minecraft:fire"
                     | "minecraft:soul_fire"
                     | "minecraft:nether_portal"
@@ -1593,10 +1610,122 @@ impl Game<'_> {
                         level_flags::UPDATE_CLIENTS | level_flags::UPDATE_KNOWN_SHAPE,
                     )?;
                 }
+                let dim = if self.dim == Dim::Nether {
+                    "minecraft:the_nether"
+                } else {
+                    "minecraft:overworld"
+                };
+                self.native_portal_create(dim, origin);
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Standalone/WASM singleplayer (`remote.is_none() && integrated.is_none()`):
+    /// drive player Nether portal detection, transition timing, dimension switching,
+    /// non-blocking destination chunk streaming, and exit portal creation.
+    pub(super) fn tick_standalone_player_portal(&mut self) -> Result<()> {
+        if self.remote.is_some()
+            || self.integrated.is_some()
+            || self.options.dedicated.is_some()
+        {
+            return Ok(());
+        }
+        let Some(player) = self.player.as_ref() else {
+            return Ok(());
+        };
+        if player.health.dead_or_dying() || self.screen == Screen::Dead {
+            self.portals.pending_player_portal = None;
+            self.portals.player.process = None;
+            self.portals.clear_client_inside();
+            return Ok(());
+        }
+        if let Some(plan) = self.portals.pending_player_portal {
+            if self.dim != plan.dim {
+                self.portals.pending_player_portal = None;
+                return Ok(());
+            }
+            let approx = Vec3::new(
+                f64::from(plan.approximate.x) + 0.5,
+                f64::from(plan.approximate.y),
+                f64::from(plan.approximate.z) + 0.5,
+            );
+            let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
+            let ready =
+                (-1..=1).all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(cx + dx, cz + dz)));
+            if !ready {
+                // Keep the player suspended while destination chunks stream in.
+                if let Some(p) = self.player.as_mut() {
+                    p.position = approx;
+                    p.velocity = Vec3::ZERO;
+                    p.fall_distance = 0.0;
+                }
+                self.previous_position = approx;
+                return Ok(());
+            }
+            self.portals.pending_player_portal = None;
+            let (at, yaw_turn, vel_turn) = if let Some(exit) = self.nether_exit_portal(&plan) {
+                let (at, rotation) = self.arrival(&plan, exit);
+                (at, rotation, -rotation)
+            } else {
+                (approx, 0.0, 0.0)
+            };
+            if let Some(p) = self.player.as_mut() {
+                p.position = at;
+                p.velocity = rotate_y(p.velocity, vel_turn);
+                p.fall_distance = 0.0;
+                p.teleported = true;
+            }
+            self.yaw += yaw_turn;
+            self.previous_position = at;
+            self.portals.player.cooldown = PLAYER_DELAY;
+            self.portals.clear_client_inside();
+            return Ok(());
+        }
+        let at = player.position;
+        if self.riding.is_none()
+            && let Some(pos) = self.nether_portal_inside(at)
+        {
+            self.portals.player.set_inside(pos, PLAYER_DELAY);
+            if self.portals.player.cooldown == 0 {
+                self.portals.client_inside = true;
+            }
+        }
+        let rule = if self.creative {
+            "players_nether_portal_creative_delay"
+        } else {
+            "players_nether_portal_default_delay"
+        };
+        let transition = self.ui.rules.int(rule).max(0);
+        let Some(entry) = self
+            .portals
+            .player
+            .handle(self.sleeping.is_none(), transition, PLAYER_DELAY)
+        else {
+            return Ok(());
+        };
+        let plan = self.portal_plan(entry, at, 0.6, 1.8, true);
+        if !self.may_enter(plan.dim) {
+            return Ok(());
+        }
+        self.enter_level(None, plan.dim)?;
+        self.portals.player.process = None;
+        self.portals.player.cooldown = PLAYER_DELAY;
+        self.portals.clear_client_inside();
+        let approx = Vec3::new(
+            f64::from(plan.approximate.x) + 0.5,
+            f64::from(plan.approximate.y),
+            f64::from(plan.approximate.z) + 0.5,
+        );
+        if let Some(p) = self.player.as_mut() {
+            p.position = approx;
+            p.velocity = Vec3::ZERO;
+            p.fall_distance = 0.0;
+        }
+        self.previous_position = approx;
+        self.portals.pending_player_portal = Some(plan);
+        Ok(())
     }
 }
 

@@ -6156,6 +6156,21 @@ impl Game<'_> {
             (player.position.z.floor() as i32) >> 4,
         );
         if !self.streaming.is_lit(cx, cz) {
+            if let Some(ride_id) = self.riding
+                && self.controls_camera()
+                && self.player_movement_keys(false).shift
+            {
+                let keys = self.player_movement_keys(false);
+                if let Some(i) = self.boats.iter().position(|b| b.id == ride_id) {
+                    self.dismount(i);
+                } else if self.cushions.iter().any(|c| c.id == ride_id) {
+                    self.tick_cushion_riding(keys);
+                } else if self.seat(ride_id).is_some() {
+                    self.tick_seat_riding(keys);
+                } else {
+                    let _ = self.tick_cart_riding(keys) || self.tick_mount_riding(keys);
+                }
+            }
             return Ok(());
         }
         let keys = if self.controls_camera() {
@@ -6171,6 +6186,7 @@ impl Game<'_> {
             self.previous_position = player.position;
         }
         self.sync_player_body();
+        let mut glider_wear = 0;
         if let Some(player) = self.player.as_mut()
             && !dead
             && self.sleeping.is_none()
@@ -6188,6 +6204,7 @@ impl Game<'_> {
             }
             .controlled_simulation_tick_with_sprint_window(keys, sprint_window)?;
             let drained = std::mem::take(&mut player.events);
+            glider_wear = std::mem::take(&mut player.glider_wear);
             let feet = [player.position.x, player.position.y, player.position.z];
             self.previous_eye = self.eye;
             self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
@@ -6224,6 +6241,33 @@ impl Game<'_> {
                     }
                 }
             }
+        } else if !dead && self.sleeping.is_none() && self.riding.is_some() {
+            let ride_id = self.riding;
+            if let Some(i) = self.boats.iter().position(|b| Some(b.id) == ride_id) {
+                if keys.shift || self.boats[i].eject_riders {
+                    self.dismount(i);
+                } else {
+                    self.remote_ride(keys, sprint_window)?;
+                }
+            } else if self.cushions.iter().any(|c| Some(c.id) == ride_id) {
+                self.tick_cushion_riding(keys);
+            } else if ride_id.is_some_and(|id| self.seat(id).is_some()) {
+                self.tick_seat_riding(keys);
+            } else if !self.tick_cart_riding(keys)
+                && self.tick_mount_riding(keys)
+                && self.riding.is_some()
+            {
+                self.position_rider();
+            }
+            let fluid_boat = self.riding_boat_fluid_box();
+            if let Some(player) = self.player.as_mut() {
+                player.fluids.boat = fluid_boat;
+                self.previous_eye = self.eye;
+                self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
+            }
+        }
+        if self.remote.is_none() && glider_wear > 0 && !self.creative {
+            self.wear_glider(glider_wear);
         }
         if self.remote.is_none()
             && self.screen != Screen::Dead
@@ -6232,6 +6276,15 @@ impl Game<'_> {
                 .as_ref()
                 .is_some_and(|p| p.health.dead_or_dying())
         {
+            if let Some(player) = self.player.as_mut() {
+                player.fall_flying = false;
+                player.glide_ending = false;
+                player.fall_fly_ticks = 0;
+                player.glider_wear = 0;
+                player.flying = false;
+                player.swimming = false;
+            }
+            self.was_fall_flying = false;
             self.screen = Screen::Dead;
             self.death_focus = None;
             self.ui.death_time = 0;
@@ -6411,7 +6464,15 @@ impl Game<'_> {
             if let Some(r) = self.remote.as_ref()
                 && r.loaded_sent
             {
-                let input = r.last_input;
+                let mut input = r.last_input;
+                if self.riding.is_some() {
+                    let shift = self.player_movement_keys(false).shift;
+                    if shift {
+                        input |= 1 << 5;
+                    } else {
+                        input &= !(1 << 5);
+                    }
+                }
                 self.remote_send_state(input);
             }
             return Ok(());
@@ -8975,10 +9036,6 @@ impl Game<'_> {
                 }
             })
         };
-        // SolidBucketItem only has useOn: its use is Item.use's PASS.
-        if id == "minecraft:powder_snow_bucket" {
-            return true;
-        }
         if id == "minecraft:bucket" {
             return !self.may_build() || !source(None);
         }

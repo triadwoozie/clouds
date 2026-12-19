@@ -625,6 +625,36 @@ body.pointer-locked .hud-bar {
   box-shadow: var(--shadow-inset-focus);
 }
 
+.input-select {
+  width: 100%;
+  height: var(--control-lg);
+  padding: 0 var(--space-3);
+  background: var(--color-bg-body);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-element);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.input-select:hover:not(:disabled) {
+  border-color: var(--color-border-emphasized);
+  box-shadow: var(--shadow-inset-hover);
+}
+
+.input-select:focus {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-inset-focus);
+}
+
+.input-select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .input-range {
   width: 100%;
   accent-color: var(--color-accent);
@@ -887,38 +917,22 @@ body.pointer-locked .hud-bar {
       </div>
 
       <div class="modal-body">
-        <!-- View A: Ready (Cached assets found in OPFS / IndexedDB) -->
-        <div id="view-cached-ready" class="field-stack" hidden>
-          <div class="surface-panel row-between">
-            <div>
-              <div style="font-weight: 600;">Game files ready</div>
-              <div id="cached-summary" class="modal-subtitle" style="margin-top: 2px;">Detected assets in local storage</div>
-            </div>
-            <button type="button" id="btn-purge-assets" class="btn btn--danger btn--sm" title="Delete cached game resources from browser storage">Clear Files</button>
+        <!-- Play Section: choose audio/no-audio resource bundle and auto-pull into local storage -->
+        <section id="section-play" class="surface-panel field-stack" aria-labelledby="play-section-title">
+          <div class="row-between">
+            <h2 id="play-section-title" style="margin: 0; font-size: var(--text-md); font-weight: 600;">Play</h2>
+            <span id="cached-summary" class="modal-subtitle" style="margin: 0; font-size: var(--text-xs);">Checking saved files…</span>
           </div>
 
-          <div class="row-actions">
-            <button type="button" id="btn-play-clouds" class="btn btn--primary btn--lg" style="flex: 1;">Play Clouds</button>
-            <button type="button" id="btn-manage-worlds-splash" class="btn btn--secondary btn--lg">Manage Worlds</button>
-            <button type="button" id="btn-change-assets" class="btn btn--ghost btn--lg">Change Files</button>
-          </div>
-        </div>
-
-        <!-- View B: Drop Zone (No assets yet or user clicked Change Assets) -->
-        <div id="view-drop-assets" class="field-stack">
-          <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop resources.zip or click to browse">
-            <div class="drop-zone__icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
+          <div class="field">
+            <div class="field__header">
+              <label for="select-resource-version" class="field__label">Version</label>
+              <span id="resource-version-size" class="field__value">~44 MB</span>
             </div>
-            <p class="drop-zone__title">Drop your <code>resources.zip</code> here</p>
-            <p class="drop-zone__hint">
-              Unpacks locally in your browser.
-            </p>
-            <input type="file" id="file-picker" accept=".zip,application/zip" hidden />
+            <select id="select-resource-version" class="input-select" aria-label="Choose game resource version">
+              <option value="no-audio">26.3 — Without Audio</option>
+              <option value="with-audio">26.3 — With Audio</option>
+            </select>
           </div>
 
           <div id="ingest-progress" class="progress-wrap" hidden>
@@ -931,10 +945,12 @@ body.pointer-locked .hud-bar {
             </div>
           </div>
 
-          <div id="drop-back-row" class="row-between" hidden>
-            <button type="button" id="btn-cancel-change-assets" class="btn btn--ghost btn--sm">Back to saved files</button>
+          <div class="row-actions">
+            <button type="button" id="btn-play-clouds" class="btn btn--primary btn--lg" style="flex: 1;">Play</button>
+            <button type="button" id="btn-manage-worlds-splash" class="btn btn--secondary btn--lg">Worlds</button>
+            <button type="button" id="btn-purge-assets" class="btn btn--danger btn--lg" title="Delete cached game resources from browser storage" hidden>Clear Files</button>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   </div>
@@ -1351,7 +1367,7 @@ body.pointer-locked .hud-bar {
     async clearAssets() {
       const all = await this.listFiles('');
       for (const p of all) {
-        if (!p.startsWith('saves/')) {
+        if (!p.startsWith('saves/') && p !== 'options.txt') {
           await this.deletePath(p);
         }
       }
@@ -1385,16 +1401,15 @@ body.pointer-locked .hud-bar {
     statusWebGPU: document.getElementById('status-webgpu'),
     statusStorage: document.getElementById('status-storage'),
     onboardingModal: document.getElementById('onboarding-modal'),
-    viewCachedReady: document.getElementById('view-cached-ready'),
-    viewDropAssets: document.getElementById('view-drop-assets'),
+    sectionPlay: document.getElementById('section-play'),
     cachedSummary: document.getElementById('cached-summary'),
-    dropZone: document.getElementById('drop-zone'),
-    filePicker: document.getElementById('file-picker'),
+    selectResourceVersion: document.getElementById('select-resource-version'),
+    resourceVersionSize: document.getElementById('resource-version-size'),
+    btnPlayClouds: document.getElementById('btn-play-clouds'),
     ingestProgress: document.getElementById('ingest-progress'),
     progressLabel: document.getElementById('progress-label'),
     progressPct: document.getElementById('progress-pct'),
     progressFill: document.getElementById('progress-fill'),
-    dropBackRow: document.getElementById('drop-back-row'),
     pointerStatusPill: document.getElementById('pointer-status-pill'),
     optionsModal: document.getElementById('options-modal'),
     errorModal: document.getElementById('error-modal'),
@@ -1526,7 +1541,35 @@ body.pointer-locked .hud-bar {
     toggleCrouch: false,
     keybinds: { ...DEFAULT_KEYBINDS },
     optionsTxt: '',
+    resourceVersion: 'no-audio',
+    resourceRelease: '',
   };
+
+  const RESOURCE_RELEASE_TAG = '1.0';
+  const RESOURCE_VERSIONS = {
+    'no-audio': {
+      id: 'no-audio',
+      label: 'Without Audio',
+      // Release 1.0's resources.zip omits worldgen/ and biome-parameters/,
+      // so stream resources_with_audio.zip and skip audio entries on unpack.
+      fileName: 'resources_with_audio.zip',
+      sizeBytes: 417456730,
+      sizeLabel: '~248 MB stored',
+      proxyUrl: './__clouds_assets/resources_with_audio.zip',
+      directUrl: 'https://github.com/woozieyahoo/cloudsresources/releases/download/1.0/resources_with_audio.zip',
+    },
+    'with-audio': {
+      id: 'with-audio',
+      label: 'With Audio',
+      fileName: 'resources_with_audio.zip',
+      sizeBytes: 417456730,
+      sizeLabel: '~608 MB stored',
+      proxyUrl: './__clouds_assets/resources_with_audio.zip',
+      directUrl: 'https://github.com/woozieyahoo/cloudsresources/releases/download/1.0/resources_with_audio.zip',
+    },
+  };
+  let resourcePullInFlight = false;
+  let assetsReady = false;
 
   let lastFlushStats = { keys: 0, time: 'Not flushed yet' };
 
@@ -1829,177 +1872,267 @@ body.pointer-locked .hud-bar {
     els.progressLabel.textContent = label;
   }
 
-  async function detectCachedAssets() {
-    let hasHorizon = await vfs.fileExists('horizon-data.bin');
-    let hasPanorama = await vfs.fileExists('assets/minecraft/textures/gui/title/background/panorama_0.png');
-    let hasWorldgen = await vfs.fileExists('worldgen/block_flags.json');
-
-    if (!hasHorizon || !hasPanorama || !hasWorldgen) {
-      try {
-        const resp = await fetch('./resources.zip');
-        if (resp.ok) {
-          const blob = await resp.blob();
-          await ingestResourcesZip(blob);
-          hasHorizon = await vfs.fileExists('horizon-data.bin');
-          hasPanorama = await vfs.fileExists('assets/minecraft/textures/gui/title/background/panorama_0.png');
-          hasWorldgen = await vfs.fileExists('worldgen/block_flags.json');
-        }
-      } catch (_) {}
-    }
-
-    const assetFiles = await vfs.listFiles('assets');
-    const dataFiles = await vfs.listFiles('data');
-    const total = assetFiles.length + dataFiles.length + (hasHorizon ? 1 : 0);
-
-    if (hasHorizon || (assetFiles.length > 0 && dataFiles.length > 0)) {
-      els.cachedSummary.textContent = `${total.toLocaleString()} game files saved on this device`;
-      els.viewCachedReady.hidden = false;
-      els.viewDropAssets.hidden = true;
-      els.dropBackRow.hidden = false;
-      return true;
-    }
-
-    els.viewCachedReady.hidden = true;
-    els.viewDropAssets.hidden = false;
-    els.dropBackRow.hidden = true;
-    return false;
+  function isAudioPath(p) {
+    const lower = p.toLowerCase();
+    return lower.startsWith('assets/minecraft/sounds/') || lower.startsWith('sounds/') || lower.endsWith('.ogg') || lower.endsWith('.wav') || lower.endsWith('.mp3');
   }
 
-  async function ingestResourcesZip(file) {
-    if (!file) return;
+  function isJunkEntry(p) {
+    if (!p || p.endsWith('/')) return true;
+    if (p.startsWith('__MACOSX/') || p.startsWith('saves/') || p === 'options.txt') return true;
+    const base = p.split('/').pop() || '';
+    return base === '.DS_Store' || base.startsWith('._');
+  }
+
+  function getSelectedResourceSpec() {
+    const val = els.selectResourceVersion?.value || config.resourceVersion || 'no-audio';
+    return RESOURCE_VERSIONS[val] || RESOURCE_VERSIONS['no-audio'];
+  }
+
+  function updatePlayUI(totalFiles = null) {
+    const spec = getSelectedResourceSpec();
+    if (els.resourceVersionSize) {
+      els.resourceVersionSize.textContent = spec.sizeLabel;
+    }
+    const matchesInstalled = assetsReady && config.resourceVersion === spec.id;
+    if (els.btnPlayClouds && !resourcePullInFlight) {
+      els.btnPlayClouds.textContent = matchesInstalled
+        ? 'Play'
+        : assetsReady
+          ? 'Switch'
+          : 'Download';
+    }
+    if (els.btnPurgeAssets) {
+      els.btnPurgeAssets.hidden = !assetsReady;
+    }
+    if (els.cachedSummary && totalFiles !== null) {
+      if (assetsReady) {
+        const installedSpec = RESOURCE_VERSIONS[config.resourceVersion];
+        const label = installedSpec ? installedSpec.label : 'Custom';
+        els.cachedSummary.textContent = `${label} · ${totalFiles.toLocaleString()} files stored`;
+      } else {
+        els.cachedSummary.textContent = 'Ready to download';
+      }
+    } else if (els.cachedSummary && !assetsReady) {
+      els.cachedSummary.textContent = 'Ready to download';
+    }
+  }
+
+  async function detectCachedAssets() {
+    const hasHorizon = await vfs.fileExists('horizon-data.bin');
+    const hasWorldgen = await vfs.fileExists('worldgen/block_flags.json');
+    const allFiles = await vfs.listFiles('');
+    const gameFiles = allFiles.filter((p) => !p.startsWith('saves/') && p !== 'options.txt');
+    assetsReady = hasHorizon && hasWorldgen && gameFiles.length > 0;
+    updatePlayUI(gameFiles.length);
+    return assetsReady;
+  }
+
+  async function ingestResourcesFromStream(stream, { totalBytes = 0, label = 'resources', versionId = 'no-audio' } = {}) {
     if (typeof window.fflate === 'undefined') {
-      window.CloudsWeb.onError('Zip library (fflate) failed to load. Check network connection.');
-      return;
+      throw new Error('Zip library (fflate) failed to load. Check network connection.');
     }
 
-    els.ingestProgress.hidden = false;
-    setProgress(2, `Streaming ${file.name}…`);
+    const unzipper = new window.fflate.Unzip();
+    unzipper.register(window.fflate.UnzipInflate);
 
-    try {
-      const unzipper = new window.fflate.Unzip();
-      unzipper.register(window.fflate.UnzipInflate);
+    const pendingWrites = [];
+    const seenPaths = new Set();
+    let unzipErr = null;
+    let totalFiles = 0;
+    let skippedFiles = 0;
+    const directRoots = ['assets/', 'data/', 'worldgen/', 'biome-parameters/'];
+    let detectedWrapper = null;
 
-      const pendingWrites = [];
-      let unzipErr = null;
-      let totalFiles = 0;
-      const directRoots = ['assets/', 'data/', 'worldgen/', 'biome-parameters/'];
-      let detectedWrapper = null;
-
-      const normalizeEntryPath = (rawPath) => {
-        if (!rawPath || rawPath.endsWith('/')) return '';
-        const clean = rawPath.replace(/^\/+/, '');
-        if (clean === 'horizon-data.bin' || directRoots.some((r) => clean.startsWith(r))) {
-          detectedWrapper = '';
-          return clean;
-        }
-        if (detectedWrapper === null) {
-          const slash = clean.indexOf('/');
-          if (slash > 0) {
-            const rest = clean.slice(slash + 1);
-            if (rest === 'horizon-data.bin' || directRoots.some((r) => rest.startsWith(r))) {
-              detectedWrapper = clean.slice(0, slash + 1);
-            }
-          }
-        }
-        if (detectedWrapper && clean.startsWith(detectedWrapper)) {
-          return clean.slice(detectedWrapper.length);
-        }
+    const normalizeEntryPath = (rawPath) => {
+      if (!rawPath || rawPath.endsWith('/')) return '';
+      const clean = rawPath.replace(/^\/+/, '');
+      if (clean === 'horizon-data.bin' || directRoots.some((r) => clean.startsWith(r))) {
+        detectedWrapper = '';
         return clean;
-      };
+      }
+      if (detectedWrapper === null) {
+        const slash = clean.indexOf('/');
+        if (slash > 0) {
+          const rest = clean.slice(slash + 1);
+          if (rest === 'horizon-data.bin' || directRoots.some((r) => rest.startsWith(r))) {
+            detectedWrapper = clean.slice(0, slash + 1);
+          }
+        }
+      }
+      if (detectedWrapper && clean.startsWith(detectedWrapper)) {
+        return clean.slice(detectedWrapper.length);
+      }
+      return clean;
+    };
 
-      unzipper.onfile = (stream) => {
-        if (stream.name.endsWith('/')) return;
-        const chunks = [];
-        let totalLen = 0;
-        stream.ondata = (err, chunk, final) => {
-          if (err) {
-            unzipErr = err;
-            return;
-          }
-          if (chunk && chunk.length > 0) {
-            chunks.push(chunk);
-            totalLen += chunk.length;
-          }
-          if (final) {
-            const targetPath = normalizeEntryPath(stream.name);
-            if (!targetPath) return;
-            let merged;
-            if (chunks.length === 1) {
-              merged = chunks[0];
-            } else {
-              merged = new Uint8Array(totalLen);
-              let offset = 0;
-              for (const c of chunks) {
-                merged.set(c, offset);
-                offset += c.length;
-              }
+    unzipper.onfile = (entry) => {
+      const targetPath = normalizeEntryPath(entry.name);
+      if (isJunkEntry(targetPath) || seenPaths.has(targetPath) || (versionId === 'no-audio' && isAudioPath(targetPath))) {
+        skippedFiles++;
+        return;
+      }
+      seenPaths.add(targetPath);
+
+      const chunks = [];
+      let totalLen = 0;
+      entry.ondata = (err, chunk, final) => {
+        if (err) {
+          unzipErr = err;
+          return;
+        }
+        if (chunk && chunk.length > 0) {
+          chunks.push(chunk);
+          totalLen += chunk.length;
+        }
+        if (final) {
+          let merged;
+          if (chunks.length === 1) {
+            merged = chunks[0];
+          } else {
+            merged = new Uint8Array(totalLen);
+            let offset = 0;
+            for (const c of chunks) {
+              merged.set(c, offset);
+              offset += c.length;
             }
-            pendingWrites.push({ path: targetPath, data: merged });
           }
-        };
-        stream.start();
+          pendingWrites.push({ path: targetPath, data: merged });
+        }
       };
+      entry.start();
+    };
 
-      const totalBytes = file.size || 0;
-      let bytesRead = 0;
-
-      const flushPending = async () => {
-        while (pendingWrites.length > 0) {
-          const batch = pendingWrites.splice(0, pendingWrites.length);
-          for (const item of batch) {
+    let bytesRead = 0;
+    let lastProgressAt = 0;
+    const reportProgress = (force = false) => {
+      const now = performance.now();
+      if (!force && now - lastProgressAt < 200) return;
+      lastProgressAt = now;
+      const pct = totalBytes > 0 ? Math.min(98, 2 + (bytesRead / totalBytes) * 95) : 50;
+      const mbRead = (bytesRead / (1024 * 1024)).toFixed(1);
+      const mbTotal = totalBytes > 0 ? ` / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB` : '';
+      setProgress(pct, `Downloading ${label}: ${mbRead}${mbTotal} (${totalFiles.toLocaleString()} files)`);
+    };
+    const WRITE_CONCURRENCY = 16;
+    const flushPending = async (forceAll = false) => {
+      while (pendingWrites.length > 0 && (forceAll || pendingWrites.length >= WRITE_CONCURRENCY)) {
+        const batch = pendingWrites.splice(0, WRITE_CONCURRENCY);
+        await Promise.all(
+          batch.map(async (item) => {
             await vfs.writeFile(item.path, item.data);
             totalFiles++;
-            if (totalFiles % 20 === 0) {
-              const pct = totalBytes > 0 ? 5 + (bytesRead / totalBytes) * 90 : 50;
-              setProgress(pct, `Storing (${totalFiles} files): ${item.path}`);
-            }
-          }
-        }
-      };
+          })
+        );
+        reportProgress(false);
+      }
+    };
 
-      if (typeof file.stream === 'function') {
-        const reader = file.stream().getReader();
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) {
-            unzipper.push(new Uint8Array(0), true);
-            if (unzipErr) throw unzipErr;
-            await flushPending();
-            break;
-          }
-          if (value && value.length > 0) {
-            bytesRead += value.length;
-            unzipper.push(value, false);
-            if (unzipErr) throw unzipErr;
-            await flushPending();
-          }
+    const reader = stream.getReader();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        unzipper.push(new Uint8Array(0), true);
+        if (unzipErr) throw unzipErr;
+        await flushPending(true);
+        reportProgress(true);
+        break;
+      }
+      if (value && value.length > 0) {
+        bytesRead += value.length;
+        reportProgress(false);
+        unzipper.push(value, false);
+        if (unzipErr) throw unzipErr;
+        await flushPending(false);
+      }
+    }
+
+    if (totalFiles === 0) {
+      throw new Error('Archive appears to be empty.');
+    }
+    return { totalFiles, skippedFiles };
+  }
+
+  async function pullResourceVersion(versionId) {
+    const spec = RESOURCE_VERSIONS[versionId] || RESOURCE_VERSIONS['no-audio'];
+    if (resourcePullInFlight) return false;
+    resourcePullInFlight = true;
+
+    if (els.selectResourceVersion) els.selectResourceVersion.disabled = true;
+    if (els.btnPlayClouds) {
+      els.btnPlayClouds.disabled = true;
+      els.btnPlayClouds.textContent = 'Downloading…';
+    }
+    els.ingestProgress.hidden = false;
+    setProgress(1, `Connecting for ${spec.label} (${spec.sizeLabel})…`);
+
+    try {
+      let resp = null;
+      try {
+        const proxyResp = await fetch(spec.proxyUrl, { cache: 'no-store' });
+        if (proxyResp.ok && proxyResp.body) {
+          resp = proxyResp;
         }
-      } else {
-        const buffer = new Uint8Array(await file.arrayBuffer());
-        const CHUNK_SIZE = 2 * 1024 * 1024;
-        for (let off = 0; off < buffer.length; off += CHUNK_SIZE) {
-          const end = Math.min(off + CHUNK_SIZE, buffer.length);
-          const isLast = end === buffer.length;
-          bytesRead = end;
-          unzipper.push(buffer.subarray(off, end), isLast);
-          if (unzipErr) throw unzipErr;
-          await flushPending();
+      } catch (_) {}
+
+      if (!resp) {
+        try {
+          const directResp = await fetch(spec.directUrl, { cache: 'no-store' });
+          if (directResp.ok && directResp.body) {
+            resp = directResp;
+          }
+        } catch (err) {
+          throw new Error(`Could not download ${spec.fileName} (${err.message || err}). Run Clouds via serve.py so GitHub release assets stream without CORS restrictions.`);
         }
       }
 
-      if (totalFiles === 0) {
-        throw new Error('Archive appears to be empty.');
+      if (!resp || !resp.body) {
+        throw new Error(`Failed to fetch ${spec.fileName} from release ${RESOURCE_RELEASE_TAG}.`);
       }
 
-      setProgress(100, `Stored ${totalFiles} files.`);
-      appendLog('info', `Ingested ${totalFiles} resource files into ${vfs.mode.toUpperCase()}.`);
-      showToast(`Imported ${totalFiles} asset files`);
+      // Remove previous bundle files (keeping saves/ and options.txt) so zero redundant files remain.
+      setProgress(2, 'Clearing old game files…');
+      await vfs.clearAssets();
+
+      const headerLen = Number(resp.headers.get('Content-Length')) || spec.sizeBytes;
+      const { totalFiles, skippedFiles } = await ingestResourcesFromStream(resp.body, {
+        totalBytes: headerLen,
+        label: spec.label,
+        versionId: spec.id,
+      });
+
+      config.resourceVersion = spec.id;
+      config.resourceRelease = RESOURCE_RELEASE_TAG;
+      saveConfig(config);
+
+      setProgress(100, `Stored ${totalFiles.toLocaleString()} files.`);
+      appendLog('info', `Pulled ${spec.fileName} (${totalFiles} stored, ${skippedFiles} skipped) into ${vfs.mode.toUpperCase()}.`);
+      showToast(`Ready: ${spec.label} (${totalFiles.toLocaleString()} files)`);
       els.ingestProgress.hidden = true;
       await detectCachedAssets();
+      return true;
     } catch (err) {
       els.ingestProgress.hidden = true;
-      window.CloudsWeb.onError(`Failed to ingest resources.zip: ${err.message || err}`);
+      await detectCachedAssets();
+      window.CloudsWeb.onError(`Failed to download ${spec.fileName}: ${err.message || err}`);
+      return false;
+    } finally {
+      resourcePullInFlight = false;
+      if (els.selectResourceVersion) els.selectResourceVersion.disabled = false;
+      if (els.btnPlayClouds) els.btnPlayClouds.disabled = false;
+      updatePlayUI();
     }
+  }
+
+  async function handlePlayClick() {
+    if (resourcePullInFlight) return;
+    const spec = getSelectedResourceSpec();
+    const matchesInstalled = assetsReady && config.resourceVersion === spec.id;
+    if (!matchesInstalled) {
+      const ok = await pullResourceVersion(spec.id);
+      if (!ok) return;
+    }
+    launchEngine();
   }
 
   /* ------------------------------------------------------------------------
@@ -2211,11 +2344,9 @@ body.pointer-locked .hud-bar {
     if (els.storageEngineInfo) {
       els.storageEngineInfo.textContent = `Storage: ${vfs.mode === 'opfs' ? 'Browser Files' : 'Browser Database'}`;
     }
-    const hasHorizon = await vfs.fileExists('horizon-data.bin');
-    const assetFiles = await vfs.listFiles('assets');
-    const dataFiles = await vfs.listFiles('data');
-    const worldFiles = await vfs.listFiles('saves');
-    const totalAssets = assetFiles.length + dataFiles.length + (hasHorizon ? 1 : 0);
+    const allFiles = await vfs.listFiles('');
+    const worldFiles = allFiles.filter((p) => p.startsWith('saves/'));
+    const totalAssets = allFiles.filter((p) => !p.startsWith('saves/') && p !== 'options.txt').length;
 
     if (els.storageCountsInfo) {
       els.storageCountsInfo.textContent = `Game files: ${totalAssets.toLocaleString()} | World saves: ${worldFiles.length}`;
@@ -2557,47 +2688,23 @@ body.pointer-locked .hud-bar {
   function bindEvents() {
     window.addEventListener('coi-serviceworker', updateCOIBadge);
 
-    // Drop zone & file picker
-    els.dropZone.addEventListener('click', () => els.filePicker.click());
-    els.dropZone.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        els.filePicker.click();
-      }
-    });
-    els.filePicker.addEventListener('change', (e) => {
-      if (e.target.files && e.target.files[0]) {
-        ingestResourcesZip(e.target.files[0]);
-      }
-    });
-    els.dropZone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      els.dropZone.classList.add('is-dragover');
-    });
-    els.dropZone.addEventListener('dragleave', () => els.dropZone.classList.remove('is-dragover'));
-    els.dropZone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      els.dropZone.classList.remove('is-dragover');
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        ingestResourcesZip(e.dataTransfer.files[0]);
-      }
-    });
-
-    // Onboarding actions
-    document.getElementById('btn-play-clouds').addEventListener('click', launchEngine);
-    document.getElementById('btn-change-assets').addEventListener('click', () => {
-      els.viewCachedReady.hidden = true;
-      els.viewDropAssets.hidden = false;
-    });
-    document.getElementById('btn-cancel-change-assets').addEventListener('click', () => {
-      els.viewCachedReady.hidden = false;
-      els.viewDropAssets.hidden = true;
-    });
+    // Play section version selector & launch/pull action
+    if (els.selectResourceVersion) {
+      els.selectResourceVersion.value = RESOURCE_VERSIONS[config.resourceVersion] ? config.resourceVersion : 'no-audio';
+      els.selectResourceVersion.addEventListener('change', () => {
+        updatePlayUI();
+      });
+    }
+    if (els.btnPlayClouds) {
+      els.btnPlayClouds.addEventListener('click', handlePlayClick);
+    }
     document.getElementById('btn-manage-worlds-splash').addEventListener('click', () => openOptions('worlds'));
 
     const handlePurgeAssets = async () => {
       if (confirm('Delete all cached Minecraft game resources from browser storage? World saves will be preserved.')) {
         await vfs.clearAssets();
+        config.resourceRelease = '';
+        saveConfig(config);
         showToast('Resource cache deleted');
         appendLog('info', 'Cached game resources purged from storage.');
         await detectCachedAssets();
