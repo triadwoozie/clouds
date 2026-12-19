@@ -830,24 +830,82 @@ impl Game<'_> {
                 self.armor = [None, None, None, None];
                 self.offhand = None;
             }
+            self.stop_riding();
+            self.portals.pending_player_portal = None;
+            self.portals.pending_respawn = None;
+            self.portals.player.process = None;
+            self.portals.player.cooldown = 0;
+            self.portals.clear_client_inside();
+            let fallback = self.spawn.unwrap_or(super::Vec3::new(0.5, 65.0, 0.5));
             let mut spawn_rot = None;
-            let spawn_pos = if let Some(c) = self.respawn_config {
-                match self.resolve_server_respawn(c) {
-                    Some((at, yaw, pitch)) => {
-                        spawn_rot = Some((yaw, pitch));
-                        at
+            let mut spawn_pos = fallback;
+            let mut pending_respawn = None;
+            if let Some(c) = self.respawn_config {
+                if self.dim != c.dim {
+                    self.enter_level(None, c.dim)?;
+                }
+                let (cx, cz) = (c.pos[0] >> 4, c.pos[2] >> 4);
+                let ready =
+                    (-1..=1).all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(cx + dx, cz + dz)));
+                if ready {
+                    match self.resolve_server_respawn(c) {
+                        Some((at, yaw, pitch)) => {
+                            spawn_pos = at;
+                            spawn_rot = Some((yaw, pitch));
+                        }
+                        None => {
+                            self.system_message(horizon_client::text::Text::translate(
+                                "block.minecraft.spawn.not_valid",
+                                &[],
+                            ));
+                            if self.dim != super::Dim::Overworld {
+                                self.enter_level(None, super::Dim::Overworld)?;
+                            }
+                            let (fx, fz) = (
+                                (fallback.x.floor() as i32) >> 4,
+                                (fallback.z.floor() as i32) >> 4,
+                            );
+                            if !(-1..=1)
+                                .all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(fx + dx, fz + dz)))
+                            {
+                                pending_respawn = Some(super::nether_portal::PendingRespawn {
+                                    dim: super::Dim::Overworld,
+                                    target: fallback,
+                                    config: None,
+                                });
+                            }
+                        }
                     }
-                    None => {
-                        self.system_message(horizon_client::text::Text::translate(
-                            "block.minecraft.spawn.not_valid",
-                            &[],
-                        ));
-                        self.spawn.unwrap_or(super::Vec3::new(0.5, 65.0, 0.5))
-                    }
+                } else {
+                    let approx = super::Vec3::new(
+                        f64::from(c.pos[0]) + 0.5,
+                        f64::from(c.pos[1]),
+                        f64::from(c.pos[2]) + 0.5,
+                    );
+                    spawn_pos = approx;
+                    pending_respawn = Some(super::nether_portal::PendingRespawn {
+                        dim: c.dim,
+                        target: approx,
+                        config: Some(c),
+                    });
                 }
             } else {
-                self.spawn.unwrap_or(super::Vec3::new(0.5, 65.0, 0.5))
-            };
+                if self.dim != super::Dim::Overworld {
+                    self.enter_level(None, super::Dim::Overworld)?;
+                }
+                let (fx, fz) = (
+                    (fallback.x.floor() as i32) >> 4,
+                    (fallback.z.floor() as i32) >> 4,
+                );
+                if !(-1..=1).all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(fx + dx, fz + dz))) {
+                    pending_respawn = Some(super::nether_portal::PendingRespawn {
+                        dim: super::Dim::Overworld,
+                        target: fallback,
+                        config: None,
+                    });
+                }
+            }
+            self.portals.pending_respawn = pending_respawn;
             let glider_worn = self.glider_worn();
             let keep_flight = self.mode == horizon_client::command::args::GameMode::Spectator;
             if let Some((yaw, pitch)) = spawn_rot {
@@ -864,6 +922,9 @@ impl Game<'_> {
                 player.fall_distance = 0.0;
                 player.velocity = super::Vec3::ZERO;
                 player.position = spawn_pos;
+                player.teleported = true;
+                player.is_passenger = false;
+                player.fluids.boat = None;
                 if let Some((yaw, pitch)) = spawn_rot {
                     player.yaw = yaw;
                     player.pitch = pitch;

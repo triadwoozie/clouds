@@ -91,6 +91,14 @@ impl Arrival {
     }
 }
 
+/// A standalone singleplayer respawn waiting for destination chunks to stream in.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PendingRespawn {
+    pub(super) dim: Dim,
+    pub(super) target: Vec3,
+    pub(super) config: Option<super::respawn_anchor::RespawnConfig>,
+}
+
 /// The nether portal state of the world (`Game::portals`).
 #[derive(Default)]
 pub(super) struct Portals {
@@ -122,7 +130,9 @@ pub(super) struct Portals {
     /// Per-chunk portal palette masks, kept across ticks (portal_sections).
     pub(super) sections: horizon_client::portal_sections::PortalSections,
     /// The player's pending cross-dimension Nether portal arrival in standalone singleplayer.
-    pending_player_portal: Option<Plan>,
+    pub(super) pending_player_portal: Option<Plan>,
+    /// A pending standalone singleplayer respawn waiting for chunks in the target dimension.
+    pub(super) pending_respawn: Option<PendingRespawn>,
     /// The attributes a respawn hands from the old player to the new one.
     pub(super) respawn_attributes: respawn_attributes::RespawnAttributes,
 }
@@ -1637,9 +1647,85 @@ impl Game<'_> {
         };
         if player.health.dead_or_dying() || self.screen == Screen::Dead {
             self.portals.pending_player_portal = None;
+            self.portals.pending_respawn = None;
             self.portals.player.process = None;
             self.portals.clear_client_inside();
             return Ok(());
+        }
+        if let Some(pending) = self.portals.pending_respawn {
+            if self.dim != pending.dim {
+                self.portals.pending_respawn = None;
+            } else {
+                let (cx, cz) = (
+                    (pending.target.x.floor() as i32) >> 4,
+                    (pending.target.z.floor() as i32) >> 4,
+                );
+                let ready =
+                    (-1..=1).all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(cx + dx, cz + dz)));
+                if !ready {
+                    if let Some(p) = self.player.as_mut() {
+                        p.position = pending.target;
+                        p.velocity = Vec3::ZERO;
+                        p.fall_distance = 0.0;
+                    }
+                    self.previous_position = pending.target;
+                    return Ok(());
+                }
+                self.portals.pending_respawn = None;
+                if let Some(c) = pending.config {
+                    if let Some((at, yaw, pitch)) = self.resolve_server_respawn(c) {
+                        self.yaw = yaw;
+                        self.pitch = pitch;
+                        if let Some(p) = self.player.as_mut() {
+                            p.position = at;
+                            p.yaw = yaw;
+                            p.pitch = pitch;
+                            p.velocity = Vec3::ZERO;
+                            p.fall_distance = 0.0;
+                            p.teleported = true;
+                        }
+                        self.previous_position = at;
+                    } else {
+                        self.system_message(horizon_client::text::Text::translate(
+                            "block.minecraft.spawn.not_valid",
+                            &[],
+                        ));
+                        let fallback = self.spawn.unwrap_or(Vec3::new(0.5, 65.0, 0.5));
+                        if self.dim != Dim::Overworld {
+                            self.enter_level(None, Dim::Overworld)?;
+                        }
+                        if let Some(p) = self.player.as_mut() {
+                            p.position = fallback;
+                            p.velocity = Vec3::ZERO;
+                            p.fall_distance = 0.0;
+                            p.teleported = true;
+                        }
+                        self.previous_position = fallback;
+                        let (fx, fz) = (
+                            (fallback.x.floor() as i32) >> 4,
+                            (fallback.z.floor() as i32) >> 4,
+                        );
+                        let overworld_ready = (-1..=1)
+                            .all(|dz| (-1..=1).all(|dx| self.streaming.is_lit(fx + dx, fz + dz)));
+                        if !overworld_ready {
+                            self.portals.pending_respawn = Some(PendingRespawn {
+                                dim: Dim::Overworld,
+                                target: fallback,
+                                config: None,
+                            });
+                        }
+                    }
+                } else {
+                    if let Some(p) = self.player.as_mut() {
+                        p.position = pending.target;
+                        p.velocity = Vec3::ZERO;
+                        p.fall_distance = 0.0;
+                        p.teleported = true;
+                    }
+                    self.previous_position = pending.target;
+                }
+                return Ok(());
+            }
         }
         if let Some(plan) = self.portals.pending_player_portal {
             if self.dim != plan.dim {

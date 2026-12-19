@@ -293,6 +293,12 @@ impl Game<'_> {
         } else {
             self.dismount_mount();
         }
+        if self.riding.is_none()
+            && let Some(p) = self.player.as_mut()
+        {
+            p.is_passenger = false;
+            p.fluids.boat = None;
+        }
     }
 }
 

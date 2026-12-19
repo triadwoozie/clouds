@@ -830,8 +830,8 @@ impl Game<'_> {
                 b.velocity.y = (b.velocity.y + buoyancy * (0.04 / 0.65)) * 0.75;
             }
         }
-        // controlBoat
-        if controlled {
+        // controlBoat: do not accelerate in mid-air so airborne boats only decay horizontal momentum.
+        if controlled && b.status != Status::InAir {
             let [left, right, up, down] = b.input;
             let mut acceleration = 0.0f32;
             if left {
@@ -854,6 +854,8 @@ impl Game<'_> {
             b.velocity.x += f64::from((-r).sin() * acceleration);
             b.velocity.z += f64::from(r.cos() * acceleration);
             b.paddling = [right && !left || up, left && !right || up];
+        } else if controlled {
+            b.paddling = [false; 2];
         }
         // Entity.move: collisions zero the blocked components, the world border's
         // among them (`CollisionGetter.borderCollision`).
@@ -1028,7 +1030,7 @@ impl Game<'_> {
         if !ticking(p.x.floor() as i32, p.z.floor() as i32) || round.canceled(id) {
             return;
         }
-        if Some(id) != self.riding && self.boat_lava_tick(i) {
+        if self.remote.is_none() && self.boat_lava_tick(i) {
             return;
         }
         if self.remote.is_none() {
@@ -1466,6 +1468,8 @@ impl Game<'_> {
         if let Some(p) = self.player.as_mut() {
             p.position = target;
             p.velocity = Vec3::ZERO;
+            p.is_passenger = false;
+            p.fluids.boat = None;
         }
     }
     /// `getDismountLocationForPassenger` for a passenger `width` wide
@@ -1730,9 +1734,10 @@ impl Game<'_> {
                 // not LivingEntity.knockback (no resistance or velocity halving).
                 if !destroyed {
                     let (x, z) = self.extra_knockback_direction();
-                    self.boats[i].velocity.x += f64::from(-(x as f32) * knockback);
-                    self.boats[i].velocity.y += 0.1;
-                    self.boats[i].velocity.z += f64::from(-(z as f32) * knockback);
+                    let kb = f64::from(knockback * 0.5).min(0.6);
+                    self.boats[i].velocity.x = self.boats[i].velocity.x * 0.5 - x * kb;
+                    self.boats[i].velocity.y += 0.05;
+                    self.boats[i].velocity.z = self.boats[i].velocity.z * 0.5 - z * kb;
                 }
                 self.special_attack_slowdown(knockback);
             }

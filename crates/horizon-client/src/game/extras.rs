@@ -39,8 +39,7 @@ const MINIMAP_BUDGET: Duration = Duration::from_micros(300);
 
 impl Game<'_> {
     pub(super) fn zoom_key_held(&self) -> bool {
-        horizon_client::keybinds::key_code(self.settings.keys.get("key.zoom"))
-            .is_some_and(|k| self.keys.contains(&k))
+        self.mapped_key_down("key.zoom")
     }
     /// Ok Zoomer-style smooth zoom: crisp exponential easing settling in ~180ms.
     pub(super) fn tick_native_zoom(&mut self, elapsed: Duration) {

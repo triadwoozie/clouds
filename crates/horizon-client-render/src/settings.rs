@@ -405,9 +405,16 @@ impl Settings {
                 ..Self::default()
             },
         };
-        // Horizon's own key bindings live in horizon-extras.txt, not in options.txt.
+        // Horizon's own key bindings live in horizon-extras.txt, not in options.txt;
+        // still honor `key_key.zoom` from options.txt when web options sync sets it.
         let emote = settings.extras.emote_key.clone();
         settings.keys.set("key.emote", &emote);
+        let zoom = if settings.file.get("key_key.zoom").is_some() {
+            settings.file.string("key_key.zoom")
+        } else {
+            settings.extras.zoom_key.clone()
+        };
+        settings.keys.set("key.zoom", &zoom);
         // `Options.load`: `sharePresence` decides what the friends service posts.
         crate::social::set_share_presence(crate::social::SharePresence::of(
             settings.file.int("sharePresence").clamp(0, 2) as u8,
@@ -692,6 +699,12 @@ impl Settings {
         };
         // Horizon's own bindings aren't in options.txt.
         next.keys.set("key.emote", self.keys.get("key.emote"));
+        if next.file.get("key_key.zoom").is_some() {
+            let zoom = next.file.string("key_key.zoom");
+            next.keys.set("key.zoom", &zoom);
+        } else {
+            next.keys.set("key.zoom", self.keys.get("key.zoom"));
+        }
         Ok(next)
     }
     /// The `options.txt` text (Options.save).
@@ -708,6 +721,7 @@ impl Settings {
             self.controller.save(dir);
             let mut extras = self.extras.clone();
             extras.emote_key = self.keys.get("key.emote").to_owned();
+            extras.zoom_key = self.keys.get("key.zoom").to_owned();
             extras.save(dir);
             horizon_hooks::settings::engine::save_own(dir, &[crate::extras::FILE]);
             self.mods.save(&crate::logging::shared_dir(dir));

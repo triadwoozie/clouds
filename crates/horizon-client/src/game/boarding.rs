@@ -28,7 +28,23 @@ impl Game<'_> {
     /// `CriteriaTriggers.START_RIDING_TRIGGER` for every server player the
     /// vehicle carries.
     pub(super) fn start_riding(&mut self, vehicle: u32) {
+        let newly_riding = self.riding != Some(vehicle);
         self.riding = Some(vehicle);
+        if newly_riding && self.remote.is_none() && self.lan_acting.is_none() {
+            let key = if self.cushions.iter().any(|c| c.id == vehicle) {
+                "mount.sit"
+            } else {
+                "mount.onboard"
+            };
+            let message = horizon_client::text::Text::translate(
+                key,
+                &[horizon_client::keybinds::display_name(
+                    self.settings.keys.get("key.sneak"),
+                )],
+            );
+            self.say_system_now(&message);
+            self.titles.set_overlay(message, false);
+        }
         self.note_started_riding(vehicle);
     }
 

@@ -6192,6 +6192,8 @@ impl Game<'_> {
             && self.sleeping.is_none()
             && self.riding.is_none()
         {
+            player.is_passenger = false;
+            player.fluids.boat = None;
             player.client_side = false;
             MotionWorld {
                 entities: &entity_collisions,
@@ -6259,9 +6261,34 @@ impl Game<'_> {
             {
                 self.position_rider();
             }
-            let fluid_boat = self.riding_boat_fluid_box();
+            let still_riding = self.riding.is_some();
+            let fluid_boat = if still_riding {
+                self.riding_boat_fluid_box()
+            } else {
+                None
+            };
             if let Some(player) = self.player.as_mut() {
+                player.is_passenger = still_riding;
                 player.fluids.boat = fluid_boat;
+                if still_riding {
+                    player.health.advance_clock();
+                    let start = player.position;
+                    let mut w = MotionWorld {
+                        entities: &entity_collisions,
+                        player: &mut *player,
+                        scene: &mut self.world,
+                        assets: &self.pack.assets,
+                        collision_binding: self.collision,
+                        resources: self.motion,
+                        health: &self.health_resources,
+                    };
+                    let _ = w.fluid_base_tick();
+                    let _ = w.passenger_pose_tick();
+                    let _ = w.passenger_block_effects_tick();
+                    let _ = w.server_block_damage(start);
+                    let _ = w.tick_environment_damage();
+                    let _ = w.apply_fire_contact();
+                }
                 self.previous_eye = self.eye;
                 self.eye += (player.dimensions.eye_height - self.eye) * 0.5;
             }
@@ -6276,7 +6303,10 @@ impl Game<'_> {
                 .as_ref()
                 .is_some_and(|p| p.health.dead_or_dying())
         {
+            self.stop_riding();
             if let Some(player) = self.player.as_mut() {
+                player.is_passenger = false;
+                player.fluids.boat = None;
                 player.fall_flying = false;
                 player.glide_ending = false;
                 player.fall_fly_ticks = 0;

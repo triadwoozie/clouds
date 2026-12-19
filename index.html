@@ -950,6 +950,12 @@ body.pointer-locked .hud-bar {
             <button type="button" id="btn-manage-worlds-splash" class="btn btn--secondary btn--lg">Worlds</button>
             <button type="button" id="btn-purge-assets" class="btn btn--danger btn--lg" title="Delete cached game resources from browser storage" hidden>Clear Files</button>
           </div>
+
+          <div class="row-between" style="gap: var(--space-2); padding-top: var(--space-1); border-top: 1px solid var(--border-subtle); font-size: var(--text-xs);">
+            <button type="button" id="btn-upload-resources" class="btn btn--ghost btn--sm">Upload resources (.zip)</button>
+            <a id="link-download-resources" class="modal-subtitle" style="margin: 0; font-size: var(--text-xs); color: var(--color-accent); text-decoration: none;" href="https://github.com/woozieyahoo/cloudsresources/releases/download/1.0/resources_with_audio.zip" target="_blank" rel="noopener noreferrer">Download .zip</a>
+            <input type="file" id="resource-upload-picker" accept=".zip,application/zip" hidden />
+          </div>
         </section>
       </div>
     </div>
@@ -1133,6 +1139,10 @@ body.pointer-locked .hud-bar {
         <div>
           <h2 id="error-title" class="modal-title" style="color: var(--color-error); font-size: var(--text-lg);">Unable to Start</h2>
           <p id="error-message" class="modal-subtitle">An unexpected error occurred.</p>
+          <div id="error-cors-actions" class="row-actions" style="margin-top: var(--space-3); gap: var(--space-2);" hidden>
+            <button type="button" id="btn-error-upload-resources" class="btn btn--primary btn--sm">Upload resources (.zip)</button>
+            <a class="btn btn--secondary btn--sm" style="text-decoration: none;" href="https://github.com/woozieyahoo/cloudsresources/releases/download/1.0/resources_with_audio.zip" target="_blank" rel="noopener noreferrer">Download resources_with_audio.zip</a>
+          </div>
         </div>
         <button type="button" id="btn-dismiss-error" class="btn btn--ghost btn--sm">Dismiss</button>
       </div>
@@ -1406,6 +1416,10 @@ body.pointer-locked .hud-bar {
     selectResourceVersion: document.getElementById('select-resource-version'),
     resourceVersionSize: document.getElementById('resource-version-size'),
     btnPlayClouds: document.getElementById('btn-play-clouds'),
+    btnUploadResources: document.getElementById('btn-upload-resources'),
+    btnErrorUploadResources: document.getElementById('btn-error-upload-resources'),
+    resourceUploadPicker: document.getElementById('resource-upload-picker'),
+    errorCorsActions: document.getElementById('error-cors-actions'),
     ingestProgress: document.getElementById('ingest-progress'),
     progressLabel: document.getElementById('progress-label'),
     progressPct: document.getElementById('progress-pct'),
@@ -2059,6 +2073,7 @@ body.pointer-locked .hud-bar {
     resourcePullInFlight = true;
 
     if (els.selectResourceVersion) els.selectResourceVersion.disabled = true;
+    if (els.btnUploadResources) els.btnUploadResources.disabled = true;
     if (els.btnPlayClouds) {
       els.btnPlayClouds.disabled = true;
       els.btnPlayClouds.textContent = 'Downloading…';
@@ -2066,6 +2081,7 @@ body.pointer-locked .hud-bar {
     els.ingestProgress.hidden = false;
     setProgress(1, `Connecting for ${spec.label} (${spec.sizeLabel})…`);
 
+    let showCorsFallback = false;
     try {
       let resp = null;
       try {
@@ -2082,12 +2098,14 @@ body.pointer-locked .hud-bar {
             resp = directResp;
           }
         } catch (err) {
-          throw new Error(`Could not download ${spec.fileName} (${err.message || err}). Run Clouds via serve.py so GitHub release assets stream without CORS restrictions.`);
+          showCorsFallback = true;
+          throw new Error(`Browser fetch was blocked (likely CORS on a static host like GitHub Pages). Download resources_with_audio.zip using the link below and select it with "Upload resources (.zip)".`);
         }
       }
 
       if (!resp || !resp.body) {
-        throw new Error(`Failed to fetch ${spec.fileName} from release ${RESOURCE_RELEASE_TAG}.`);
+        showCorsFallback = true;
+        throw new Error(`Failed to fetch ${spec.fileName} from release ${RESOURCE_RELEASE_TAG}. Download it using the link below and select it with "Upload resources (.zip)".`);
       }
 
       // Remove previous bundle files (keeping saves/ and options.txt) so zero redundant files remain.
@@ -2114,11 +2132,71 @@ body.pointer-locked .hud-bar {
     } catch (err) {
       els.ingestProgress.hidden = true;
       await detectCachedAssets();
-      window.CloudsWeb.onError(`Failed to download ${spec.fileName}: ${err.message || err}`);
+      window.CloudsWeb.onError(
+        `Failed to download ${spec.fileName}: ${err.message || err}`,
+        { corsFallback: showCorsFallback },
+      );
       return false;
     } finally {
       resourcePullInFlight = false;
       if (els.selectResourceVersion) els.selectResourceVersion.disabled = false;
+      if (els.btnUploadResources) els.btnUploadResources.disabled = false;
+      if (els.btnPlayClouds) els.btnPlayClouds.disabled = false;
+      updatePlayUI();
+    }
+  }
+
+  async function ingestUploadedResources(file) {
+    if (!file || resourcePullInFlight) return false;
+    const spec = getSelectedResourceSpec();
+    resourcePullInFlight = true;
+
+    if (els.errorModal) els.errorModal.hidden = true;
+    if (els.selectResourceVersion) els.selectResourceVersion.disabled = true;
+    if (els.btnUploadResources) els.btnUploadResources.disabled = true;
+    if (els.btnPlayClouds) {
+      els.btnPlayClouds.disabled = true;
+      els.btnPlayClouds.textContent = 'Unpacking…';
+    }
+    els.ingestProgress.hidden = false;
+    setProgress(2, 'Clearing old game files…');
+
+    try {
+      await vfs.clearAssets();
+      const { totalFiles, skippedFiles } = await ingestResourcesFromStream(file.stream(), {
+        totalBytes: file.size || 0,
+        label: spec.label,
+        versionId: spec.id,
+      });
+
+      const ok = await detectCachedAssets();
+      if (!ok) {
+        throw new Error('Archive is missing required files (horizon-data.bin or worldgen/block_flags.json). Use resources_with_audio.zip from release 1.0.');
+      }
+
+      config.resourceVersion = spec.id;
+      config.resourceRelease = RESOURCE_RELEASE_TAG;
+      saveConfig(config);
+
+      setProgress(100, `Stored ${totalFiles.toLocaleString()} files.`);
+      appendLog('info', `Uploaded ${file.name} (${totalFiles} stored, ${skippedFiles} skipped) into ${vfs.mode.toUpperCase()}.`);
+      showToast(`Ready: ${spec.label} (${totalFiles.toLocaleString()} files)`);
+      els.ingestProgress.hidden = true;
+      await detectCachedAssets();
+      return true;
+    } catch (err) {
+      els.ingestProgress.hidden = true;
+      await detectCachedAssets();
+      window.CloudsWeb.onError(
+        `Failed to import ${file.name}: ${err.message || err}`,
+        { corsFallback: true },
+      );
+      return false;
+    } finally {
+      resourcePullInFlight = false;
+      if (els.resourceUploadPicker) els.resourceUploadPicker.value = '';
+      if (els.selectResourceVersion) els.selectResourceVersion.disabled = false;
+      if (els.btnUploadResources) els.btnUploadResources.disabled = false;
       if (els.btnPlayClouds) els.btnPlayClouds.disabled = false;
       updatePlayUI();
     }
@@ -2674,10 +2752,13 @@ body.pointer-locked .hud-bar {
       fn(`[CloudsEngine] ${message}`);
       appendLog(level, message);
     },
-    onError: (err) => {
+    onError: (err, opts = {}) => {
       const msg = err instanceof Error ? err.message : String(err || 'Unknown engine error');
       appendLog('error', msg);
       els.errorMessage.textContent = msg;
+      if (els.errorCorsActions) {
+        els.errorCorsActions.hidden = !opts.corsFallback;
+      }
       els.errorModal.hidden = false;
     },
   };
@@ -2697,6 +2778,23 @@ body.pointer-locked .hud-bar {
     }
     if (els.btnPlayClouds) {
       els.btnPlayClouds.addEventListener('click', handlePlayClick);
+    }
+    const triggerResourceUpload = () => {
+      if (els.resourceUploadPicker && !resourcePullInFlight) {
+        els.resourceUploadPicker.click();
+      }
+    };
+    if (els.btnUploadResources) {
+      els.btnUploadResources.addEventListener('click', triggerResourceUpload);
+    }
+    if (els.btnErrorUploadResources) {
+      els.btnErrorUploadResources.addEventListener('click', triggerResourceUpload);
+    }
+    if (els.resourceUploadPicker) {
+      els.resourceUploadPicker.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) ingestUploadedResources(file);
+      });
     }
     document.getElementById('btn-manage-worlds-splash').addEventListener('click', () => openOptions('worlds'));
 

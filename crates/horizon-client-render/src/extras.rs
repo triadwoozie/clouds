@@ -181,7 +181,7 @@ impl Default for Extras {
             fullbright: false,
             dynamic_lights: false,
             zoom: false,
-            zoom_key: "key.keyboard.z".into(),
+            zoom_key: "key.keyboard.c".into(),
             zoom_level: 4,
             zoom_smooth: true,
             zoom_sensitivity: true,
