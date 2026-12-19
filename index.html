@@ -932,6 +932,7 @@ body.pointer-locked .hud-bar {
             <select id="select-resource-version" class="input-select" aria-label="Choose game resource version">
               <option value="no-audio">26.3 — Without Audio</option>
               <option value="with-audio">26.3 — With Audio</option>
+              <option id="option-resource-custom" value="custom" hidden>26.3 — Custom (Uploaded)</option>
             </select>
           </div>
 
@@ -1414,6 +1415,7 @@ body.pointer-locked .hud-bar {
     sectionPlay: document.getElementById('section-play'),
     cachedSummary: document.getElementById('cached-summary'),
     selectResourceVersion: document.getElementById('select-resource-version'),
+    optionResourceCustom: document.getElementById('option-resource-custom'),
     resourceVersionSize: document.getElementById('resource-version-size'),
     btnPlayClouds: document.getElementById('btn-play-clouds'),
     btnUploadResources: document.getElementById('btn-upload-resources'),
@@ -1557,7 +1559,14 @@ body.pointer-locked .hud-bar {
     optionsTxt: '',
     resourceVersion: 'no-audio',
     resourceRelease: '',
+    customResourceName: '',
+    customResourceFiles: 0,
   };
+
+  // Optional CORS proxy base URL for static hosts (e.g. GitHub Pages) where serve.py
+  // isn't running. Deploy `cloudflare-worker.js` and paste its worker URL here, e.g.:
+  // 'https://clouds-resources.<your-subdomain>.workers.dev'
+  const RESOURCE_PROXY_URL = 'https://ancient-sun-3193.soaresshanejoe.workers.dev';
 
   const RESOURCE_RELEASE_TAG = '1.0';
   const RESOURCE_VERSIONS = {
@@ -1580,6 +1589,15 @@ body.pointer-locked .hud-bar {
       sizeLabel: '~608 MB stored',
       proxyUrl: './__clouds_assets/resources_with_audio.zip',
       directUrl: 'https://github.com/woozieyahoo/cloudsresources/releases/download/1.0/resources_with_audio.zip',
+    },
+    'custom': {
+      id: 'custom',
+      label: 'Custom (Uploaded)',
+      fileName: '',
+      sizeBytes: 0,
+      sizeLabel: 'Uploaded .zip',
+      proxyUrl: '',
+      directUrl: '',
     },
   };
   let resourcePullInFlight = false;
@@ -1904,17 +1922,34 @@ body.pointer-locked .hud-bar {
   }
 
   function updatePlayUI(totalFiles = null) {
+    const hasCustom = config.resourceVersion === 'custom' || Boolean(config.customResourceName);
+    if (els.optionResourceCustom) {
+      els.optionResourceCustom.hidden = !hasCustom;
+      els.optionResourceCustom.disabled = !hasCustom;
+      els.optionResourceCustom.textContent = config.customResourceName
+        ? `26.3 — Custom (${config.customResourceName})`
+        : '26.3 — Custom (Uploaded)';
+    }
     const spec = getSelectedResourceSpec();
     if (els.resourceVersionSize) {
-      els.resourceVersionSize.textContent = spec.sizeLabel;
+      if (spec.id === 'custom') {
+        const count = totalFiles ?? config.customResourceFiles;
+        els.resourceVersionSize.textContent = count > 0
+          ? `${count.toLocaleString()} files`
+          : spec.sizeLabel;
+      } else {
+        els.resourceVersionSize.textContent = spec.sizeLabel;
+      }
     }
     const matchesInstalled = assetsReady && config.resourceVersion === spec.id;
     if (els.btnPlayClouds && !resourcePullInFlight) {
       els.btnPlayClouds.textContent = matchesInstalled
         ? 'Play'
-        : assetsReady
-          ? 'Switch'
-          : 'Download';
+        : spec.id === 'custom'
+          ? 'Upload'
+          : assetsReady
+            ? 'Switch'
+            : 'Download';
     }
     if (els.btnPurgeAssets) {
       els.btnPurgeAssets.hidden = !assetsReady;
@@ -1922,7 +1957,11 @@ body.pointer-locked .hud-bar {
     if (els.cachedSummary && totalFiles !== null) {
       if (assetsReady) {
         const installedSpec = RESOURCE_VERSIONS[config.resourceVersion];
-        const label = installedSpec ? installedSpec.label : 'Custom';
+        const label = config.resourceVersion === 'custom' && config.customResourceName
+          ? `Custom (${config.customResourceName})`
+          : installedSpec
+            ? installedSpec.label
+            : 'Custom';
         els.cachedSummary.textContent = `${label} · ${totalFiles.toLocaleString()} files stored`;
       } else {
         els.cachedSummary.textContent = 'Ready to download';
@@ -2083,28 +2122,33 @@ body.pointer-locked .hud-bar {
 
     let showCorsFallback = false;
     try {
-      let resp = null;
-      try {
-        const proxyResp = await fetch(spec.proxyUrl, { cache: 'no-store' });
-        if (proxyResp.ok && proxyResp.body) {
-          resp = proxyResp;
-        }
-      } catch (_) {}
+      const candidates = [];
+      if (spec.proxyUrl) candidates.push(spec.proxyUrl);
+      if (RESOURCE_PROXY_URL) {
+        const base = RESOURCE_PROXY_URL.replace(/\/+$/, '');
+        candidates.push(`${base}/${spec.fileName}`);
+      }
+      if (spec.directUrl) candidates.push(spec.directUrl);
 
-      if (!resp) {
+      let resp = null;
+      let lastFetchErr = null;
+      for (const url of candidates) {
         try {
-          const directResp = await fetch(spec.directUrl, { cache: 'no-store' });
-          if (directResp.ok && directResp.body) {
-            resp = directResp;
+          const r = await fetch(url, { cache: 'no-store' });
+          if (r.ok && r.body) {
+            resp = r;
+            break;
           }
         } catch (err) {
-          showCorsFallback = true;
-          throw new Error(`Browser fetch was blocked (likely CORS on a static host like GitHub Pages). Download resources_with_audio.zip using the link below and select it with "Upload resources (.zip)".`);
+          lastFetchErr = err;
         }
       }
 
       if (!resp || !resp.body) {
         showCorsFallback = true;
+        if (lastFetchErr) {
+          throw new Error(`Browser fetch was blocked (likely CORS on a static host like GitHub Pages). Download resources_with_audio.zip using the link below and select it with "Upload resources (.zip)".`);
+        }
         throw new Error(`Failed to fetch ${spec.fileName} from release ${RESOURCE_RELEASE_TAG}. Download it using the link below and select it with "Upload resources (.zip)".`);
       }
 
@@ -2174,13 +2218,24 @@ body.pointer-locked .hud-bar {
         throw new Error('Archive is missing required files (horizon-data.bin or worldgen/block_flags.json). Use resources_with_audio.zip from release 1.0.');
       }
 
-      config.resourceVersion = spec.id;
+      config.resourceVersion = 'custom';
       config.resourceRelease = RESOURCE_RELEASE_TAG;
+      config.customResourceName = file.name;
+      config.customResourceFiles = totalFiles;
       saveConfig(config);
+
+      if (els.optionResourceCustom) {
+        els.optionResourceCustom.hidden = false;
+        els.optionResourceCustom.disabled = false;
+        els.optionResourceCustom.textContent = `26.3 — Custom (${file.name})`;
+      }
+      if (els.selectResourceVersion) {
+        els.selectResourceVersion.value = 'custom';
+      }
 
       setProgress(100, `Stored ${totalFiles.toLocaleString()} files.`);
       appendLog('info', `Uploaded ${file.name} (${totalFiles} stored, ${skippedFiles} skipped) into ${vfs.mode.toUpperCase()}.`);
-      showToast(`Ready: ${spec.label} (${totalFiles.toLocaleString()} files)`);
+      showToast(`Ready: Custom (${totalFiles.toLocaleString()} files)`);
       els.ingestProgress.hidden = true;
       await detectCachedAssets();
       return true;
@@ -2207,6 +2262,10 @@ body.pointer-locked .hud-bar {
     const spec = getSelectedResourceSpec();
     const matchesInstalled = assetsReady && config.resourceVersion === spec.id;
     if (!matchesInstalled) {
+      if (spec.id === 'custom') {
+        if (els.resourceUploadPicker) els.resourceUploadPicker.click();
+        return;
+      }
       const ok = await pullResourceVersion(spec.id);
       if (!ok) return;
     }
@@ -2802,6 +2861,12 @@ body.pointer-locked .hud-bar {
       if (confirm('Delete all cached Minecraft game resources from browser storage? World saves will be preserved.')) {
         await vfs.clearAssets();
         config.resourceRelease = '';
+        if (config.resourceVersion === 'custom') {
+          config.resourceVersion = 'no-audio';
+          if (els.selectResourceVersion) els.selectResourceVersion.value = 'no-audio';
+        }
+        config.customResourceName = '';
+        config.customResourceFiles = 0;
         saveConfig(config);
         showToast('Resource cache deleted');
         appendLog('info', 'Cached game resources purged from storage.');
