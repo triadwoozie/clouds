@@ -11226,6 +11226,9 @@ impl Game<'_> {
                                 self.set_mode(target);
                             }
                         }
+                        if horizon_client::web_options::take_web_skin_update() {
+                            self.update_remote_skins();
+                        }
                         if self
                             .pending_wasm_apply_settings_at
                             .is_some_and(|at| Instant::now() >= at)

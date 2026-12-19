@@ -5555,6 +5555,41 @@ impl Game<'_> {
             }
             resolved.push((local, OFFLINE.into()));
         }
+        if let Some(selection) = horizon_client::skins::web_offline_skin_override() {
+            const OFFLINE: &str = "horizon/offline_skin";
+            resolved.retain(|(uuid, _)| *uuid != local);
+            slim.remove(&local);
+            match selection {
+                horizon_client::skins::WebOfflineSkinOverride::Default => {}
+                horizon_client::skins::WebOfflineSkinOverride::Steve => {
+                    resolved.push((local, "entity/player/wide/steve".into()));
+                }
+                horizon_client::skins::WebOfflineSkinOverride::Alex => {
+                    slim.insert(local);
+                    resolved.push((local, "entity/player/slim/alex".into()));
+                }
+                horizon_client::skins::WebOfflineSkinOverride::Custom {
+                    rgba,
+                    slim: is_slim,
+                } => {
+                    let image_changed = self
+                        .skin_downloads
+                        .borrow()
+                        .image(OFFLINE)
+                        .is_none_or(|image| image != rgba.as_slice());
+                    if image_changed
+                        || !self.skin_slots.contains(OFFLINE)
+                        || !self.gui.atlas.sprites.contains_key(OFFLINE)
+                    {
+                        self.store_skin(OFFLINE.into(), rgba);
+                    }
+                    if is_slim {
+                        slim.insert(local);
+                    }
+                    resolved.push((local, OFFLINE.into()));
+                }
+            }
+        }
         // An offline name's cape from the launcher, where the profile has none.
         if !capes.contains_key(&local)
             && let Some(rgba) = horizon_client::skins::offline_cape()

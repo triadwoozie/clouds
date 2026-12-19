@@ -320,6 +320,19 @@ pub fn clouds_set_player_name(name: String) {
     horizon_client::web_options::set_player_name(name);
 }
 
+/// Apply a browser-selected offline skin to the local player.
+#[wasm_bindgen]
+pub fn clouds_set_player_skin(
+    kind: String,
+    png: Option<Vec<u8>>,
+    slim: bool,
+) -> Result<(), JsValue> {
+    horizon_client_render::skins::set_web_offline_skin_override(&kind, png, slim)
+        .map_err(|e| JsValue::from_str(&e))?;
+    horizon_client::web_options::request_web_skin_update();
+    Ok(())
+}
+
 /// Write `options.txt` into Rust VFS and ask the running engine to reload/apply it.
 #[wasm_bindgen]
 pub fn clouds_reload_options(options_txt: String) {

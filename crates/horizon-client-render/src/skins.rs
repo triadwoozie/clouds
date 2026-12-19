@@ -773,6 +773,58 @@ pub fn offline_skin() -> Option<&'static (Vec<u8>, bool)> {
     })
     .as_ref()
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WebOfflineSkinOverride {
+    Default,
+    Steve,
+    Alex,
+    Custom { rgba: Vec<u8>, slim: bool },
+}
+
+static WEB_OFFLINE_SKIN_OVERRIDE: std::sync::RwLock<Option<WebOfflineSkinOverride>> =
+    std::sync::RwLock::new(None);
+
+pub fn set_web_offline_skin_override(
+    kind: &str,
+    png: Option<Vec<u8>>,
+    slim: bool,
+) -> Result<(), String> {
+    let selection = match kind {
+        "default" => WebOfflineSkinOverride::Default,
+        "steve" => WebOfflineSkinOverride::Steve,
+        "alex" => WebOfflineSkinOverride::Alex,
+        "custom" => {
+            let png = png.ok_or_else(|| "A custom skin PNG is required.".to_string())?;
+            if png.len() < 24
+                || png.len() > 262_144
+                || png.get(..8) != Some(&b"\x89PNG\r\n\x1a\n"[..])
+            {
+                return Err("Skin must be a PNG no larger than 256 KB.".to_string());
+            }
+            let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+            let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+            if width != 64 || height != 64 && height != 32 {
+                return Err("Skin PNG must be 64x64 or 64x32.".to_string());
+            }
+            let (width, height, rgba) =
+                crate::hud::decode_bytes(&png).map_err(|e| e.to_string())?;
+            let rgba = process_legacy_skin(width, height, &rgba)
+                .ok_or_else(|| "Skin PNG must be 64x64 or 64x32.".to_string())?;
+            WebOfflineSkinOverride::Custom { rgba, slim }
+        }
+        _ => return Err(format!("Unknown skin preset: {kind}")),
+    };
+    *WEB_OFFLINE_SKIN_OVERRIDE
+        .write()
+        .map_err(|_| "Web skin setting lock is unavailable.".to_string())? = Some(selection);
+    Ok(())
+}
+
+pub fn web_offline_skin_override() -> Option<WebOfflineSkinOverride> {
+    WEB_OFFLINE_SKIN_OVERRIDE.read().ok()?.clone()
+}
+
 fn read_offline_skin(path: &std::path::Path, model: &str) -> Result<(Vec<u8>, bool), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let (w, h, rgba) = crate::hud::decode_bytes(&bytes).map_err(|e| e.to_string())?;
@@ -1500,6 +1552,29 @@ mod tests {
         assert!(super::read_offline_skin(&file, "slim").is_err());
         assert!(super::read_offline_skin(&dir.join("missing.png"), "").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn web_skin_overrides_select_presets_and_reject_invalid_pngs() {
+        use super::{
+            WebOfflineSkinOverride, set_web_offline_skin_override, web_offline_skin_override,
+        };
+
+        set_web_offline_skin_override("alex", None, false).unwrap();
+        assert_eq!(
+            web_offline_skin_override(),
+            Some(WebOfflineSkinOverride::Alex)
+        );
+        assert!(set_web_offline_skin_override("custom", Some(vec![1, 2, 3]), false).is_err());
+        assert_eq!(
+            web_offline_skin_override(),
+            Some(WebOfflineSkinOverride::Alex)
+        );
+        set_web_offline_skin_override("default", None, false).unwrap();
+        assert_eq!(
+            web_offline_skin_override(),
+            Some(WebOfflineSkinOverride::Default)
+        );
     }
 
     /// `MinecraftServicesDiscoveryService`: another environment's document

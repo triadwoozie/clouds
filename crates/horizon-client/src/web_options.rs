@@ -9,6 +9,7 @@ pub static CREATIVE: AtomicBool = AtomicBool::new(false);
 static SAVE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPTIONS_DIRTY: AtomicBool = AtomicBool::new(false);
+static WEB_SKIN_DIRTY: AtomicBool = AtomicBool::new(false);
 static RELOAD_OPTIONS_TXT: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
 
@@ -114,6 +115,14 @@ pub fn update_options(name: Option<String>, dist: Option<u32>, creative: Option<
 
 pub fn take_web_options_dirty() -> bool {
     OPTIONS_DIRTY.swap(false, Ordering::Relaxed)
+}
+
+pub fn request_web_skin_update() {
+    WEB_SKIN_DIRTY.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_skin_update() -> bool {
+    WEB_SKIN_DIRTY.swap(false, Ordering::Relaxed)
 }
 
 pub fn request_web_options_reload() {
