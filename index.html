@@ -155,7 +155,7 @@ html, body {
   position: fixed;
   inset: 0;
   width: 100% !important;
-  height: 100lvh !important;
+  height: 100% !important;
   display: block;
   outline: none;
   z-index: var(--z-base);
@@ -2011,8 +2011,9 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
   let lastCanvasLayoutH = 0;
 
   function resizeCanvas() {
-    const rawW = window.innerWidth;
-    const rawH = window.innerHeight;
+    const rect = canvas.getBoundingClientRect();
+    const rawW = rect.width || window.innerWidth;
+    const rawH = rect.height || window.innerHeight;
     const imeInput = document.getElementById('clouds-ime-input');
     const imeFocused = Boolean(imeInput && document.activeElement === imeInput);
     const heightOnlyShrink = lastCanvasLayoutW === rawW && lastCanvasLayoutH > 0 && rawH < lastCanvasLayoutH;

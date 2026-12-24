@@ -9937,20 +9937,24 @@ impl Game<'_> {
     ) -> winit::dpi::PhysicalPosition<f64> {
         #[cfg(target_arch = "wasm32")]
         {
-            if let (Some(w), Some(r), Some(win)) =
-                (&self.window, &self.renderer, web_sys::window())
-                && let (Ok(iw), Ok(ih)) = (win.inner_width(), win.inner_height())
-                && let (Some(css_w), Some(css_h)) = (iw.as_f64(), ih.as_f64())
-                && css_w > 0.0
-                && css_h > 0.0
+            if let (Some(w), Some(r), Some(doc)) = (
+                &self.window,
+                &self.renderer,
+                web_sys::window().and_then(|win| win.document()),
+            ) && let Some(canvas) = doc.get_element_by_id("clouds-canvas")
             {
-                let sf = w.scale_factor().max(1.0);
-                let sx = f64::from(r.config.width) / css_w;
-                let sy = f64::from(r.config.height) / css_h;
-                return winit::dpi::PhysicalPosition::new(
-                    (pos.x / sf) * sx,
-                    (pos.y / sf) * sy,
-                );
+                let rect = canvas.get_bounding_client_rect();
+                let css_w = rect.width();
+                let css_h = rect.height();
+                if css_w > 0.0 && css_h > 0.0 {
+                    let sf = w.scale_factor().max(1.0);
+                    let sx = f64::from(r.config.width) / css_w;
+                    let sy = f64::from(r.config.height) / css_h;
+                    return winit::dpi::PhysicalPosition::new(
+                        (pos.x / sf) * sx,
+                        (pos.y / sf) * sy,
+                    );
+                }
             }
         }
         pos
@@ -10684,7 +10688,19 @@ impl Game<'_> {
                 }
                 WindowEvent::Resized(size) => {
                     if let Some(r) = &mut self.renderer {
-                        r.resize(size.width, size.height);
+                        #[cfg(target_arch = "wasm32")]
+                        let skip_keyboard_resize = horizon_client::web_options::is_web_touch_active()
+                            && self.ime_allowed
+                            && size.width == r.config.width
+                            && size.height < r.config.height;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let skip_keyboard_resize = false;
+
+                        if !skip_keyboard_resize
+                            && (r.config.width != size.width || r.config.height != size.height)
+                        {
+                            r.resize(size.width, size.height);
+                        }
                     }
                     self.observe_fullscreen();
                 }

@@ -17,8 +17,18 @@
   // 1. Inject mobile-first CSS & touch overlay styles
   const style = document.createElement('style');
   style.textContent = `
-    html, body, #clouds-canvas {
-      height: 100lvh;
+    html, body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      margin: 0;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+    #clouds-canvas {
+      height: 100%;
       touch-action: none;
       overscroll-behavior: none;
     }
