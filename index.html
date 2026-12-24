@@ -2203,6 +2203,8 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     label = 'resources',
     versionId = 'no-audio',
     signal = null,
+    getDownloadedBytes = null,
+    setProgressReporter = null,
   } = {}) {
     if (typeof window.fflate === 'undefined') {
       throw new Error('Zip library (fflate) failed to load. Check network connection.');
@@ -2280,15 +2282,31 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
 
     let bytesRead = 0;
     let lastProgressAt = 0;
+    const startedAt = performance.now();
     const reportProgress = (force = false) => {
       const now = performance.now();
       if (!force && now - lastProgressAt < 200) return;
       lastProgressAt = now;
-      const pct = totalBytes > 0 ? Math.min(98, 2 + (bytesRead / totalBytes) * 95) : 50;
-      const mbRead = (bytesRead / (1024 * 1024)).toFixed(1);
+      const activeBytes = getDownloadedBytes ? Math.max(bytesRead, getDownloadedBytes()) : bytesRead;
+      const pct = totalBytes > 0 ? Math.min(98, 2 + (activeBytes / totalBytes) * 95) : 50;
+      const mbRead = (activeBytes / (1024 * 1024)).toFixed(1);
       const mbTotal = totalBytes > 0 ? ` / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB` : '';
-      setProgress(pct, `Downloading ${label}: ${mbRead}${mbTotal} (${totalFiles.toLocaleString()} files)`);
+      const elapsedSec = (now - startedAt) / 1000;
+      let speedInfo = '';
+      if (elapsedSec > 0.5 && activeBytes > 0) {
+        const bps = activeBytes / elapsedSec;
+        const mbps = (bps / (1024 * 1024)).toFixed(1);
+        if (totalBytes > activeBytes) {
+          const remSec = Math.ceil((totalBytes - activeBytes) / bps);
+          const eta = remSec >= 60 ? `${Math.floor(remSec / 60)}m ${remSec % 60}s` : `${remSec}s`;
+          speedInfo = ` · ${mbps} MB/s · ~${eta}`;
+        } else {
+          speedInfo = ` · ${mbps} MB/s`;
+        }
+      }
+      setProgress(pct, `Downloading ${label}: ${mbRead}${mbTotal}${speedInfo} (${totalFiles.toLocaleString()} files)`);
     };
+    if (setProgressReporter) setProgressReporter(() => reportProgress(false));
     const WRITE_CONCURRENCY = 16;
     const flushPending = async (forceAll = false) => {
       while (pendingWrites.length > 0 && (forceAll || pendingWrites.length >= WRITE_CONCURRENCY)) {
@@ -2342,6 +2360,186 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       }
       reader.releaseLock();
     }
+  }
+
+  function parseContentRangeTotal(headerVal) {
+    const match = /bytes\s+\d+-\d+\/(\d+)/i.exec(String(headerVal || ''));
+    return match ? Number(match[1]) : 0;
+  }
+
+  function createParallelRangeStream(url, totalBytes, {
+    signal = null,
+    concurrency = 6,
+    chunkSize = 4 * 1024 * 1024,
+    onProgress = null,
+  } = {}) {
+    const totalChunks = Math.ceil(totalBytes / chunkSize);
+    const maxAhead = concurrency * 2;
+    const completedChunks = new Map();
+    const inFlightBytes = new Map();
+    let completedBytes = 0;
+    let nextToFetch = 0;
+    let nextToEmit = 0;
+    let inFlightCount = 0;
+    let finished = false;
+    let streamController = null;
+
+    const getDownloadedBytes = () => {
+      let active = completedBytes;
+      for (const n of inFlightBytes.values()) active += n;
+      return Math.min(totalBytes, active);
+    };
+
+    const fail = (err) => {
+      if (finished) return;
+      finished = true;
+      completedChunks.clear();
+      inFlightBytes.clear();
+      try {
+        streamController?.error(err);
+      } catch (_) {}
+    };
+
+    const flush = () => {
+      if (finished || !streamController) return;
+      while (!finished && (streamController.desiredSize ?? 1) > 0 && completedChunks.has(nextToEmit)) {
+        const chunk = completedChunks.get(nextToEmit);
+        completedChunks.delete(nextToEmit);
+        nextToEmit++;
+        streamController.enqueue(chunk);
+      }
+      if (!finished && nextToEmit >= totalChunks) {
+        finished = true;
+        try {
+          streamController.close();
+        } catch (_) {}
+      }
+    };
+
+    const fetchChunkWithRetry = async (idx) => {
+      const start = idx * chunkSize;
+      const end = Math.min(totalBytes - 1, start + chunkSize - 1);
+      const expectedLen = end - start + 1;
+      const maxAttempts = 3;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (finished || signal?.aborted) {
+          throw signal?.reason || new DOMException('The operation was aborted.', 'AbortError');
+        }
+        inFlightBytes.set(idx, 0);
+        try {
+          const resp = await fetch(url, {
+            cache: 'no-store',
+            headers: { Range: `bytes=${start}-${end}` },
+            signal,
+          });
+          if (resp.status !== 206 && !(resp.status === 200 && start === 0 && end === totalBytes - 1)) {
+            if (resp.body) await resp.body.cancel().catch(() => {});
+            throw new Error(`Unexpected range status ${resp.status} for chunk ${idx}`);
+          }
+          if (!resp.body) {
+            throw new Error(`Missing response body for chunk ${idx}`);
+          }
+          const reader = resp.body.getReader();
+          const buf = new Uint8Array(expectedLen);
+          let offset = 0;
+          try {
+            while (true) {
+              if (finished || signal?.aborted) {
+                throw signal?.reason || new DOMException('The operation was aborted.', 'AbortError');
+              }
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value && value.length > 0) {
+                if (offset + value.length > expectedLen) {
+                  throw new Error(`Chunk ${idx} exceeded expected length ${expectedLen}`);
+                }
+                buf.set(value, offset);
+                offset += value.length;
+                inFlightBytes.set(idx, offset);
+                onProgress?.();
+              }
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          if (offset !== expectedLen) {
+            throw new Error(`Incomplete chunk ${idx}: got ${offset} of ${expectedLen} bytes`);
+          }
+          inFlightBytes.delete(idx);
+          completedBytes += expectedLen;
+          completedChunks.set(idx, buf);
+          onProgress?.();
+          return;
+        } catch (err) {
+          inFlightBytes.delete(idx);
+          if (finished || signal?.aborted || err?.name === 'AbortError' || attempt === maxAttempts) {
+            throw err;
+          }
+          await new Promise((resolve, reject) => {
+            const delay = 300 * Math.pow(3, attempt - 1);
+            const timer = setTimeout(() => {
+              signal?.removeEventListener('abort', onAbortWait);
+              resolve();
+            }, delay);
+            const onAbortWait = () => {
+              clearTimeout(timer);
+              reject(signal?.reason || new DOMException('The operation was aborted.', 'AbortError'));
+            };
+            signal?.addEventListener('abort', onAbortWait, { once: true });
+          });
+        }
+      }
+    };
+
+    const pump = () => {
+      while (
+        !finished &&
+        inFlightCount < concurrency &&
+        nextToFetch < totalChunks &&
+        nextToFetch - nextToEmit < maxAhead
+      ) {
+        const idx = nextToFetch++;
+        inFlightCount++;
+        fetchChunkWithRetry(idx)
+          .then(() => {
+            inFlightCount--;
+            flush();
+            pump();
+          })
+          .catch((err) => {
+            inFlightCount--;
+            fail(err);
+          });
+      }
+    };
+
+    const stream = new ReadableStream({
+      start(controller) {
+        streamController = controller;
+        if (signal?.aborted) {
+          fail(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener(
+          'abort',
+          () => fail(signal.reason || new DOMException('The operation was aborted.', 'AbortError')),
+          { once: true }
+        );
+        pump();
+      },
+      pull() {
+        flush();
+        pump();
+      },
+      cancel() {
+        finished = true;
+        completedChunks.clear();
+        inFlightBytes.clear();
+      },
+    });
+
+    return { stream, getDownloadedBytes };
   }
 
   async function pullResourceVersion(versionId) {
@@ -2401,27 +2599,48 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       if (spec.directUrl) candidates.push(spec.directUrl);
 
       let resp = null;
+      let chosenUrl = null;
       let lastFetchErr = null;
       for (const url of candidates) {
         try {
-          const r = await fetch(url, { cache: 'no-store', signal: controller.signal });
-          if (r.ok && r.body) {
+          const r = await fetch(url, {
+            cache: 'no-store',
+            headers: { Range: 'bytes=0-0' },
+            signal: controller.signal,
+          });
+          if (r.ok && (r.status === 206 || r.body)) {
             resp = r;
+            chosenUrl = url;
             break;
           }
-          if (r.body) await r.body.cancel();
+          if (r.body) await r.body.cancel().catch(() => {});
+          if (r.status === 416) {
+            const full = await fetch(url, { cache: 'no-store', signal: controller.signal });
+            if (full.ok && full.body) {
+              resp = full;
+              chosenUrl = url;
+              break;
+            }
+            if (full.body) await full.body.cancel().catch(() => {});
+          }
         } catch (err) {
           if (controller.signal.aborted) throw err;
           lastFetchErr = err;
         }
       }
 
-      if (!resp || !resp.body) {
+      if (!resp || (!resp.body && resp.status !== 206)) {
         showCorsFallback = true;
         if (lastFetchErr) {
           throw new Error(`Browser fetch was blocked (likely CORS on a static host like GitHub Pages). Download resources_with_audio.zip using the link below and select it with "Upload resources (.zip)".`);
         }
         throw new Error(`Failed to fetch ${spec.fileName} from release ${RESOURCE_RELEASE_TAG}. Download it using the link below and select it with "Upload resources (.zip)".`);
+      }
+
+      const rangeTotalBytes = resp.status === 206 ? parseContentRangeTotal(resp.headers.get('Content-Range')) : 0;
+      const useParallelRange = resp.status === 206 && rangeTotalBytes > 16 * 1024 * 1024;
+      if (resp.status === 206 && resp.body) {
+        await resp.body.cancel().catch(() => {});
       }
 
       // Remove previous bundle files (keeping saves/ and options.txt) so zero redundant files remain.
@@ -2432,12 +2651,47 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
         throw controller.signal.reason || new DOMException('The operation was aborted.', 'AbortError');
       }
 
-      const headerLen = Number(resp.headers.get('Content-Length')) || spec.sizeBytes;
-      const { totalFiles, skippedFiles } = await ingestResourcesFromStream(resp.body, {
+      let sourceStream = null;
+      let headerLen = spec.sizeBytes;
+      let getDownloadedBytes = null;
+      let progressNotify = null;
+
+      if (useParallelRange) {
+        const isConstrained =
+          Boolean(window.CloudsTouch?.isEnabled?.()) ||
+          (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4);
+        const concurrency = isConstrained ? 4 : 6;
+        headerLen = rangeTotalBytes;
+        const rangeDownload = createParallelRangeStream(chosenUrl, rangeTotalBytes, {
+          signal: controller.signal,
+          concurrency,
+          chunkSize: 4 * 1024 * 1024,
+          onProgress: () => progressNotify?.(),
+        });
+        sourceStream = rangeDownload.stream;
+        getDownloadedBytes = rangeDownload.getDownloadedBytes;
+        appendLog('info', `Downloading ${spec.fileName} with ${concurrency} parallel range workers…`);
+      } else if (resp.status === 206) {
+        const full = await fetch(chosenUrl, { cache: 'no-store', signal: controller.signal });
+        if (!full.ok || !full.body) {
+          throw new Error(`Failed to fetch ${spec.fileName} (${full.status})`);
+        }
+        sourceStream = full.body;
+        headerLen = Number(full.headers.get('Content-Length')) || rangeTotalBytes || spec.sizeBytes;
+      } else {
+        sourceStream = resp.body;
+        headerLen = Number(resp.headers.get('Content-Length')) || spec.sizeBytes;
+      }
+
+      const { totalFiles, skippedFiles } = await ingestResourcesFromStream(sourceStream, {
         totalBytes: headerLen,
         label: spec.label,
         versionId: spec.id,
         signal: controller.signal,
+        getDownloadedBytes,
+        setProgressReporter: (fn) => {
+          progressNotify = fn;
+        },
       });
 
       if (controller.signal.aborted) {
