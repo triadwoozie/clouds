@@ -205,7 +205,7 @@
       color: transparent;
       caret-color: transparent;
       pointer-events: none;
-      z-index: -1;
+      z-index: 1;
     }
   `;
   document.head.appendChild(style);
@@ -480,11 +480,21 @@
     imeInput.value = '';
     imePrevValue = '';
     imeComposing = false;
+    window.scrollTo(0, 0);
     try {
       imeInput.focus({ preventScroll: true });
     } catch (_) {
       imeInput.focus();
     }
+    window.scrollTo(0, 0);
+    const vv = window.visualViewport;
+    console.log('[CloudsIME] focus', {
+      vvHeight: vv ? vv.height : null,
+      offsetTop: vv ? vv.offsetTop : null,
+      scrollY: window.scrollY,
+      canvasW: canvas ? canvas.width : null,
+      canvasH: canvas ? canvas.height : null,
+    });
   }
 
   function blurImeInput(restoreCanvas = true) {
@@ -494,6 +504,7 @@
     if (document.activeElement === imeInput) {
       imeInput.blur();
     }
+    window.scrollTo(0, 0);
     if (restoreCanvas && canvas && typeof canvas.focus === 'function') {
       try {
         canvas.focus({ preventScroll: true });
@@ -587,6 +598,18 @@
       const topPx = Math.max(10, Math.round(window.visualViewport.offsetTop + 10));
       closeBtn.style.top = `${topPx}px`;
       imeBtn.style.top = `${topPx}px`;
+      if (isEnabled()) {
+        window.scrollTo(0, 0);
+      }
+      if (document.activeElement === imeInput) {
+        console.log('[CloudsIME] visualViewport', {
+          vvHeight: window.visualViewport.height,
+          offsetTop: window.visualViewport.offsetTop,
+          scrollY: window.scrollY,
+          canvasW: canvas ? canvas.width : null,
+          canvasH: canvas ? canvas.height : null,
+        });
+      }
     };
     window.visualViewport.addEventListener('resize', syncViewportTop);
     window.visualViewport.addEventListener('scroll', syncViewportTop);
@@ -769,9 +792,7 @@
   window.addEventListener('clouds:textinput', (ev) => {
     textInputActive = Boolean(ev?.detail?.active);
     syncVisibility();
-    if (textInputActive && isEnabled()) {
-      focusImeInput(!inWorld ? 'send' : 'done');
-    } else {
+    if (!textInputActive) {
       blurImeInput(true);
     }
   });

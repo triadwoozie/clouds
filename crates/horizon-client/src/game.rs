@@ -10689,17 +10689,31 @@ impl Game<'_> {
                 WindowEvent::Resized(size) => {
                     if let Some(r) = &mut self.renderer {
                         #[cfg(target_arch = "wasm32")]
+                        let (target_w, target_h) = {
+                            use wasm_bindgen::JsCast;
+                            web_sys::window()
+                                .and_then(|win| win.document())
+                                .and_then(|doc| doc.get_element_by_id("clouds-canvas"))
+                                .and_then(|el| el.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+                                .map(|c| (c.width(), c.height()))
+                                .filter(|&(w, h)| w > 0 && h > 0)
+                                .unwrap_or((size.width, size.height))
+                        };
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let (target_w, target_h) = (size.width, size.height);
+
+                        #[cfg(target_arch = "wasm32")]
                         let skip_keyboard_resize = horizon_client::web_options::is_web_touch_active()
                             && self.ime_allowed
-                            && size.width == r.config.width
-                            && size.height < r.config.height;
+                            && target_w == r.config.width
+                            && target_h < r.config.height;
                         #[cfg(not(target_arch = "wasm32"))]
                         let skip_keyboard_resize = false;
 
                         if !skip_keyboard_resize
-                            && (r.config.width != size.width || r.config.height != size.height)
+                            && (r.config.width != target_w || r.config.height != target_h)
                         {
-                            r.resize(size.width, size.height);
+                            r.resize(target_w, target_h);
                         }
                     }
                     self.observe_fullscreen();
