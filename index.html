@@ -177,14 +177,14 @@ html, body {
 /* Top HUD Bar */
 .hud-bar {
   position: fixed;
-  top: var(--space-4);
-  left: var(--space-4);
-  right: var(--space-4);
+  top: var(--space-3);
+  left: var(--space-3);
+  right: var(--space-3);
   z-index: var(--z-hud);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
@@ -193,6 +193,57 @@ body.pointer-locked .hud-bar {
   opacity: 0;
   transform: translateY(-100%);
   pointer-events: none;
+}
+
+.hud-menu-toggle {
+  display: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--color-text-primary);
+  pointer-events: auto;
+}
+
+body.engine-started .hud-bar {
+  right: auto;
+  top: max(8px, env(safe-area-inset-top, 8px));
+  left: max(8px, env(safe-area-inset-left, 8px));
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+body.engine-started .hud-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.engine-started .hud-bar:not(.is-expanded) .hud-group--brand,
+body.engine-started .hud-bar:not(.is-expanded) .hud-group--actions {
+  display: none;
+}
+
+body.engine-started .hud-bar.is-expanded .hud-group--brand {
+  display: none;
+}
+
+body.engine-started .hud-bar.is-expanded .hud-group--actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .hud-bar {
+    top: max(8px, env(safe-area-inset-top, 8px));
+    left: max(8px, env(safe-area-inset-left, 8px));
+    right: max(8px, env(safe-area-inset-right, 8px));
+  }
+  .hud-group--actions {
+    flex-wrap: wrap;
+  }
 }
 
 .hud-group {
@@ -919,28 +970,26 @@ body.pointer-locked .hud-bar {
   <div class="sky-backdrop" id="sky-backdrop" aria-hidden="true"></div>
 
   <!-- Top HUD Bar -->
-  <header class="hud-bar">
-    <div class="hud-group">
+  <header class="hud-bar" id="hud-bar">
+    <button type="button" id="btn-hud-menu-toggle" class="btn hud-menu-toggle" aria-label="Toggle Clouds menu" aria-expanded="false" title="Clouds Options &amp; Tools">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <line x1="4" y1="7" x2="20" y2="7"/>
+        <line x1="4" y1="12" x2="20" y2="12"/>
+        <line x1="4" y1="17" x2="20" y2="17"/>
+      </svg>
+    </button>
+    <div class="hud-group hud-group--brand">
       <div class="brand-pill">
         <svg class="brand-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
         </svg>
         <span>Clouds</span>
       </div>
-      <span id="status-coi" class="status-chip status-chip--neutral status-chip--hide-sm" title="Cross-Origin Isolation (SharedArrayBuffer)">
-        Checking Speed...
-      </span>
-      <span id="status-webgpu" class="status-chip status-chip--neutral status-chip--hide-sm" title="WebGPU Adapter Status">
-        Checking Graphics...
-      </span>
-      <span id="status-storage" class="status-chip status-chip--neutral" title="Local Asset Storage">
-        Saves...
-      </span>
     </div>
 
-    <div class="hud-group">
+    <div class="hud-group hud-group--actions">
       <button type="button" id="btn-open-options" class="btn btn--ghost btn--sm">Options</button>
-      <button type="button" id="btn-reload-game" class="btn btn--ghost btn--sm" title="Save &amp; reload page">Reload Game</button>
+      <button type="button" id="btn-reload-game" class="btn btn--ghost btn--sm" title="Save &amp; reload page">Reload</button>
       <button type="button" id="btn-toggle-logs" class="btn btn--ghost btn--sm">Logs</button>
       <button type="button" id="btn-fullscreen" class="btn btn--secondary btn--sm" aria-label="Toggle fullscreen">Fullscreen</button>
     </div>
@@ -1520,6 +1569,8 @@ body.pointer-locked .hud-bar {
   const skyBackdrop = document.getElementById('sky-backdrop');
 
   const els = {
+    hudBar: document.getElementById('hud-bar'),
+    btnHudMenuToggle: document.getElementById('btn-hud-menu-toggle'),
     statusCoi: document.getElementById('status-coi'),
     statusWebGPU: document.getElementById('status-webgpu'),
     statusStorage: document.getElementById('status-storage'),
@@ -1898,6 +1949,7 @@ body.pointer-locked .hud-bar {
   }
 
   function updateCOIBadge() {
+    if (!els.statusCoi) return;
     const coi = window.coiServiceWorker;
     if (window.crossOriginIsolated) {
       els.statusCoi.className = 'status-chip status-chip--success status-chip--hide-sm';
@@ -1919,8 +1971,10 @@ body.pointer-locked .hud-bar {
     if (!('gpu' in navigator)) {
       webgpuReady = false;
       webgpuReason = 'Your browser does not support 3D graphics (WebGPU). Try Chrome, Edge, or Firefox Nightly.';
-      els.statusWebGPU.className = 'status-chip status-chip--error status-chip--hide-sm';
-      els.statusWebGPU.textContent = 'Graphics Unsupported';
+      if (els.statusWebGPU) {
+        els.statusWebGPU.className = 'status-chip status-chip--error status-chip--hide-sm';
+        els.statusWebGPU.textContent = 'Graphics Unsupported';
+      }
       return;
     }
     try {
@@ -1928,19 +1982,25 @@ body.pointer-locked .hud-bar {
       if (adapter) {
         webgpuReady = true;
         webgpuReason = '';
-        els.statusWebGPU.className = 'status-chip status-chip--success status-chip--hide-sm';
-        els.statusWebGPU.textContent = 'Graphics Ready';
+        if (els.statusWebGPU) {
+          els.statusWebGPU.className = 'status-chip status-chip--success status-chip--hide-sm';
+          els.statusWebGPU.textContent = 'Graphics Ready';
+        }
       } else {
         webgpuReady = false;
         webgpuReason = 'No compatible graphics card was found. On Linux, enable WebGPU and Vulkan in chrome://flags and restart your browser.';
-        els.statusWebGPU.className = 'status-chip status-chip--warning status-chip--hide-sm';
-        els.statusWebGPU.textContent = 'No Graphics Card';
+        if (els.statusWebGPU) {
+          els.statusWebGPU.className = 'status-chip status-chip--warning status-chip--hide-sm';
+          els.statusWebGPU.textContent = 'No Graphics Card';
+        }
       }
     } catch (_) {
       webgpuReady = false;
       webgpuReason = 'Graphics access is blocked by your browser settings.';
-      els.statusWebGPU.className = 'status-chip status-chip--warning status-chip--hide-sm';
-      els.statusWebGPU.textContent = 'Graphics Blocked';
+      if (els.statusWebGPU) {
+        els.statusWebGPU.className = 'status-chip status-chip--warning status-chip--hide-sm';
+        els.statusWebGPU.textContent = 'Graphics Blocked';
+      }
     }
   }
 
@@ -2015,8 +2075,9 @@ body.pointer-locked .hud-bar {
     }
   });
 
-  // Never auto-capture: ONLY capture pointer on explicit left-click on the canvas
+  // Never auto-capture: ONLY capture pointer on explicit left-click on the canvas (desktop only)
   canvas.addEventListener('mousedown', (e) => {
+    if (window.CloudsTouch?.isEnabled?.()) return;
     if (e.button === 0 && engineStarted && els.optionsModal.hidden && els.onboardingModal.hidden && els.errorModal.hidden) {
       if (document.pointerLockElement !== canvas) {
         requestLock();
@@ -2027,6 +2088,7 @@ body.pointer-locked .hud-bar {
   window.addEventListener('pointerdown', unlockAudio, { once: true });
   window.addEventListener('keydown', unlockAudio, { once: true });
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', resizeCanvas);
 
   /* ------------------------------------------------------------------------
      5. Asset Onboarding & Zip Decompression (resources.zip)
@@ -3163,6 +3225,9 @@ body.pointer-locked .hud-bar {
     }
     skyBackdrop.hidden = true;
     engineStarted = true;
+    document.body.classList.add('engine-started');
+    if (els.hudBar) els.hudBar.classList.remove('is-expanded');
+    if (els.btnHudMenuToggle) els.btnHudMenuToggle.setAttribute('aria-expanded', 'false');
     appendLog('info', `Starting "${config.worldName}" as "${config.username}" (view distance ${config.renderDistance})...`);
     window.dispatchEvent(new CustomEvent('clouds:launch', { detail: { config, vfs } }));
     if (els.pointerStatusPill) {
@@ -3175,6 +3240,7 @@ body.pointer-locked .hud-bar {
      ------------------------------------------------------------------------ */
   window.CloudsWeb = {
     canvas,
+    resizeCanvas,
     requestLock,
     readFile: (path) => vfs.readFile(path),
     fileExists: (path) => vfs.fileExists(path),
@@ -3212,6 +3278,9 @@ body.pointer-locked .hud-bar {
       engineStarted = false;
       inWorld = false;
       wasPointerLocked = false;
+      document.body.classList.remove('engine-started');
+      if (els.hudBar) els.hudBar.classList.remove('is-expanded');
+      if (els.btnHudMenuToggle) els.btnHudMenuToggle.setAttribute('aria-expanded', 'false');
       if (document.pointerLockElement) {
         try { document.exitPointerLock(); } catch (_) {}
       }
@@ -3245,6 +3314,7 @@ body.pointer-locked .hud-bar {
     },
     onScreenState: (activeInWorld) => {
       inWorld = Boolean(activeInWorld);
+      window.dispatchEvent(new CustomEvent('clouds:screenstate', { detail: { inWorld } }));
       if (!inWorld && pendingAccountSwitch) {
         const queued = pendingAccountSwitch;
         pendingAccountSwitch = null;
@@ -3657,9 +3727,25 @@ body.pointer-locked .hud-bar {
     updateCOIBadge();
     checkWebGPU();
 
+    if (els.btnHudMenuToggle && els.hudBar) {
+      els.btnHudMenuToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const expanded = els.hudBar.classList.toggle('is-expanded');
+        els.btnHudMenuToggle.setAttribute('aria-expanded', String(expanded));
+      });
+      document.addEventListener('pointerdown', (e) => {
+        if (els.hudBar.classList.contains('is-expanded') && !els.hudBar.contains(e.target)) {
+          els.hudBar.classList.remove('is-expanded');
+          els.btnHudMenuToggle.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
     const mode = await vfs.init();
-    els.statusStorage.className = 'status-chip status-chip--success';
-    els.statusStorage.textContent = 'Saves Ready';
+    if (els.statusStorage) {
+      els.statusStorage.className = 'status-chip status-chip--success';
+      els.statusStorage.textContent = 'Saves Ready';
+    }
 
     await detectCachedAssets();
     appendLog('info', 'Clouds ready.');
@@ -3670,7 +3756,7 @@ body.pointer-locked .hud-bar {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_set_touch_active, clouds_set_touch_action, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -3684,6 +3770,32 @@ body.pointer-locked .hud-bar {
       clouds_on_mouse_motion(dx, dy);
     }
   };
+  window.CloudsWeb.onTouchLook = (dx, dy) => {
+    if (wasmLoaded) {
+      clouds_on_mouse_motion(dx, dy);
+    }
+  };
+  window.CloudsWeb.setTouchActive = (active) => {
+    if (wasmLoaded) {
+      clouds_set_touch_active(Boolean(active));
+    }
+  };
+  window.CloudsWeb.setTouchAction = (mapping, down) => {
+    if (wasmLoaded) {
+      clouds_set_touch_action(String(mapping), Boolean(down));
+    }
+  };
+  window.CloudsWeb.keybinds = window.CloudsWeb.keybinds || {};
+  window.CloudsWeb.onKeybinds = (json) => {
+    try {
+      const parsed = JSON.parse(String(json || '{}'));
+      if (parsed && typeof parsed === 'object') {
+        window.CloudsWeb.keybinds = parsed;
+        window.dispatchEvent(new CustomEvent('clouds:keybinds', { detail: parsed }));
+      }
+    } catch (_) {}
+  };
+  window.CloudsWeb.getKeybinds = () => window.CloudsWeb.keybinds || {};
 
   window.CloudsWeb.requestSave = () => {
     if (wasmLoaded) {
@@ -3878,6 +3990,8 @@ body.pointer-locked .hud-bar {
       if (loadingStatusEl) loadingStatusEl.textContent = 'Loading WebAssembly module...';
       if (loadingBarEl) loadingBarEl.style.width = '45%';
       await ensureWasm();
+      clouds_set_touch_active(Boolean(window.CloudsTouch?.isEnabled?.()));
+      window.CloudsWeb.resizeCanvas?.();
 
       const storedSkin = config.skinByAccount?.[config.username];
       let currentSkin = storedSkin && ['default', 'steve', 'alex', 'custom'].includes(storedSkin.type)

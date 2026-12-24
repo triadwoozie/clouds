@@ -7,6 +7,8 @@
 
   let mode = localStorage.getItem(STORAGE_KEY) || 'auto';
   let engineRunning = false;
+  let inWorld = false;
+  let hasEnteredWorld = false;
   let sneakLocked = false;
 
   const isEnabled = () => (mode === 'on' ? true : mode === 'off' ? false : isTouchDevice());
@@ -56,8 +58,9 @@
       width: 132px;
       height: 132px;
       border-radius: 50%;
-      background: rgba(15, 18, 24, 0.42);
-      border: 2px solid rgba(255, 255, 255, 0.22);
+      background: rgba(0, 0, 0, 0.75);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
       backdrop-filter: blur(4px);
       pointer-events: auto;
       display: flex;
@@ -68,11 +71,15 @@
       width: 54px;
       height: 54px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.78);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-      transform: translate(0px, 0px);
-      transition: transform 0.05s linear;
+      background: rgba(255, 255, 255, 0.88);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+      transform: translate3d(0px, 0px, 0);
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
       pointer-events: none;
+    }
+    .tc-joystick.is-dragging .tc-joystick__knob {
+      transition: none;
     }
     .tc-actions {
       position: absolute;
@@ -85,18 +92,21 @@
     }
     .tc-top-actions {
       position: absolute;
-      top: 54px;
-      right: max(14px, env(safe-area-inset-right, 14px));
+      top: max(8px, env(safe-area-inset-top, 8px));
+      right: max(10px, env(safe-area-inset-right, 10px));
       display: flex;
-      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      max-width: calc(100vw - 64px);
       pointer-events: auto;
     }
     .tc-btn {
       width: 58px;
       height: 58px;
-      border-radius: 14px;
-      border: 1.5px solid rgba(255, 255, 255, 0.28);
-      background: rgba(15, 18, 24, 0.48);
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(0, 0, 0, 0.75);
       color: #f4f6fa;
       font: 600 12px/1 system-ui, sans-serif;
       display: flex;
@@ -106,12 +116,39 @@
     }
     .tc-btn--sm {
       width: auto;
-      height: 36px;
-      padding: 0 12px;
-      border-radius: 10px;
-      font-size: 12px;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 4px;
+      font-size: 11px;
     }
     .tc-btn.is-active {
+      background: rgba(74, 222, 128, 0.38);
+      border-color: rgba(74, 222, 128, 0.85);
+    }
+    .tc-close-btn {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top, 10px));
+      right: max(12px, env(safe-area-inset-right, 12px));
+      z-index: 26;
+      width: 38px;
+      height: 38px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(0, 0, 0, 0.75);
+      color: #f4f6fa;
+      font: 600 18px/1 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+      pointer-events: auto;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+    .tc-close-btn[hidden] { display: none !important; }
+    .tc-close-btn.is-active {
       background: rgba(74, 222, 128, 0.38);
       border-color: rgba(74, 222, 128, 0.85);
     }
@@ -124,76 +161,121 @@
   overlay.hidden = true;
   overlay.innerHTML = `
     <div class="tc-top-actions">
-      <button type="button" class="tc-btn tc-btn--sm" data-tc-key="KeyE">Bag</button>
-      <button type="button" class="tc-btn tc-btn--sm" data-tc-key="Escape">Pause</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.togglePerspective" data-tc-label="F5" aria-label="Perspective">F5</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.chat" data-tc-label="Chat" aria-label="Chat">Chat</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.debug" data-tc-label="F3" aria-label="Debug">F3</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.drop" data-tc-label="Drop" aria-label="Drop">Drop</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.inventory" data-tc-label="Bag" aria-label="Inventory">Bag</button>
+      <button type="button" class="tc-btn tc-btn--sm" data-tc-action="key.pause" data-tc-label="Pause" aria-label="Pause">Pause</button>
     </div>
     <div class="tc-joystick" id="tc-joystick" aria-label="Movement joystick">
       <div class="tc-joystick__knob" id="tc-joystick-knob"></div>
     </div>
     <div class="tc-actions">
-      <button type="button" class="tc-btn" data-tc-mouse="0" data-tc-look="1">Break</button>
-      <button type="button" class="tc-btn" data-tc-mouse="2" data-tc-look="1">Use</button>
-      <button type="button" class="tc-btn" data-tc-sneak="1">Sneak</button>
-      <button type="button" class="tc-btn" data-tc-key="Space">Jump</button>
+      <button type="button" class="tc-btn" data-tc-action="key.attack" data-tc-look="1">Break</button>
+      <button type="button" class="tc-btn" data-tc-action="key.use" data-tc-look="1">Use</button>
+      <button type="button" class="tc-btn" data-tc-action="key.sneak" data-tc-sneak="1">Sneak</button>
+      <button type="button" class="tc-btn" data-tc-action="key.jump">Jump</button>
     </div>
   `;
   document.body.appendChild(overlay);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'tc-close-btn';
+  closeBtn.hidden = true;
+  closeBtn.textContent = '✕';
+  closeBtn.setAttribute('aria-label', 'Close menu');
+  document.body.appendChild(closeBtn);
 
   const canvas = document.getElementById('clouds-canvas');
   const joystick = document.getElementById('tc-joystick');
   const knob = document.getElementById('tc-joystick-knob');
 
-  // 3. Synthetic input helpers
-  const activeKeys = new Set();
-  const keyMap = {
-    KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd',
-    Space: ' ', ShiftLeft: 'Shift', ControlLeft: 'Control',
-    KeyE: 'e', Escape: 'Escape'
+  // 3. Direct WASM keybind action bridge (with DOM fallback before WASM is ready)
+  const activeActions = new Set();
+  const fallbackKeys = {
+    'key.forward': ['KeyW', 'w'],
+    'key.left': ['KeyA', 'a'],
+    'key.back': ['KeyS', 's'],
+    'key.right': ['KeyD', 'd'],
+    'key.jump': ['Space', ' '],
+    'key.sneak': ['ShiftLeft', 'Shift'],
+    'key.sprint': ['ControlLeft', 'Control'],
+    'key.inventory': ['KeyE', 'e'],
+    'key.drop': ['KeyQ', 'q'],
+    'key.chat': ['KeyT', 't'],
+    'key.debug': ['F3', 'F3'],
+    'key.togglePerspective': ['F5', 'F5'],
+    'key.pause': ['Escape', 'Escape']
   };
 
-  function setKey(code, down) {
-    if (down === activeKeys.has(code)) return;
-    if (down) activeKeys.add(code);
-    else activeKeys.delete(code);
-    const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', {
-      code,
-      key: keyMap[code] || code,
-      bubbles: true,
-      cancelable: true
-    });
-    (canvas || window).dispatchEvent(ev);
-  }
+  function setAction(mapping, down) {
+    if (!mapping) return;
+    const isDown = Boolean(down);
+    if (isDown === activeActions.has(mapping)) return;
+    if (isDown) activeActions.add(mapping);
+    else activeActions.delete(mapping);
 
-  function sendMouse(button, down) {
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', {
-      button,
-      buttons: down ? (button === 0 ? 1 : 2) : 0,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2,
-      bubbles: true,
-      cancelable: true
-    }));
-  }
-
-  function emitLook(dx, dy) {
-    if (window.CloudsWeb && typeof window.CloudsWeb.onTouchLook === 'function') {
-      window.CloudsWeb.onTouchLook(dx, dy);
+    if (window.CloudsWeb && typeof window.CloudsWeb.setTouchAction === 'function') {
+      window.CloudsWeb.setTouchAction(mapping, isDown);
+      return;
     }
-    if (canvas) {
-      canvas.dispatchEvent(new MouseEvent('mousemove', {
-        movementX: dx,
-        movementY: dy,
-        bubbles: true
+
+    const fb = fallbackKeys[mapping];
+    if (fb) {
+      (canvas || window).dispatchEvent(new KeyboardEvent(isDown ? 'keydown' : 'keyup', {
+        code: fb[0],
+        key: fb[1],
+        bubbles: true,
+        cancelable: true
       }));
     }
   }
 
-  // 4. Virtual joystick (multi-touch safe via pointerId)
+  function syncKeybindLabels() {
+    const binds = (window.CloudsWeb && typeof window.CloudsWeb.getKeybinds === 'function')
+      ? window.CloudsWeb.getKeybinds()
+      : {};
+    overlay.querySelectorAll('.tc-btn[data-tc-action]').forEach((btn) => {
+      const mapping = btn.dataset.tcAction;
+      const entry = binds[mapping];
+      const base = btn.dataset.tcLabel || btn.textContent.trim();
+      if (entry && entry.display) {
+        btn.title = `${base} (${entry.display})`;
+      } else {
+        btn.title = base;
+      }
+    });
+  }
+  window.addEventListener('clouds:keybinds', syncKeybindLabels);
+
+  function emitLook(dx, dy) {
+    if (window.CloudsWeb && typeof window.CloudsWeb.onTouchLook === 'function') {
+      window.CloudsWeb.onTouchLook(dx, dy);
+    } else if (window.CloudsWeb && typeof window.CloudsWeb.onMouseMotion === 'function') {
+      window.CloudsWeb.onMouseMotion(dx, dy);
+    }
+  }
+
+  // 4. Virtual joystick (multi-touch safe via pointerId + smooth rAF translate3d)
   let joyPointerId = null;
+  let joyDx = 0;
+  let joyDy = 0;
+  let joyRaf = 0;
   const maxRadius = 44;
   const deadzone = 0.22;
+
+  function renderJoystick() {
+    joyRaf = 0;
+    knob.style.transform = `translate3d(${joyDx.toFixed(2)}px, ${joyDy.toFixed(2)}px, 0)`;
+  }
+
+  function scheduleJoystickRender() {
+    if (!joyRaf) {
+      joyRaf = requestAnimationFrame(renderJoystick);
+    }
+  }
 
   function updateJoystick(clientX, clientY) {
     const rect = joystick.getBoundingClientRect();
@@ -206,34 +288,47 @@
       dx = (dx / dist) * maxRadius;
       dy = (dy / dist) * maxRadius;
     }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joyDx = dx;
+    joyDy = dy;
+    scheduleJoystickRender();
 
     const nx = dx / maxRadius;
     const ny = dy / maxRadius;
-    setKey('KeyW', ny < -deadzone);
-    setKey('KeyS', ny > deadzone);
-    setKey('KeyA', nx < -deadzone);
-    setKey('KeyD', nx > deadzone);
-    setKey('ControlLeft', ny < -0.85); // auto-sprint when pushed forward
+    setAction('key.forward', ny < -deadzone);
+    setAction('key.back', ny > deadzone);
+    setAction('key.left', nx < -deadzone);
+    setAction('key.right', nx > deadzone);
+    setAction('key.sprint', ny < -0.85); // auto-sprint when pushed forward
   }
 
   function resetJoystick() {
     joyPointerId = null;
-    knob.style.transform = 'translate(0px, 0px)';
-    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ControlLeft'].forEach((k) => setKey(k, false));
+    joyDx = 0;
+    joyDy = 0;
+    joystick.classList.remove('is-dragging');
+    scheduleJoystickRender();
+    ['key.forward', 'key.left', 'key.back', 'key.right', 'key.sprint'].forEach((m) => setAction(m, false));
   }
 
   joystick.addEventListener('pointerdown', (e) => {
     if (joyPointerId !== null) return;
+    e.preventDefault();
     joyPointerId = e.pointerId;
-    joystick.setPointerCapture(e.pointerId);
+    joystick.classList.add('is-dragging');
+    try { joystick.setPointerCapture(e.pointerId); } catch (_) {}
     updateJoystick(e.clientX, e.clientY);
   });
   joystick.addEventListener('pointermove', (e) => {
-    if (e.pointerId === joyPointerId) updateJoystick(e.clientX, e.clientY);
+    if (e.pointerId === joyPointerId) {
+      e.preventDefault();
+      updateJoystick(e.clientX, e.clientY);
+    }
   });
   joystick.addEventListener('pointerup', (e) => {
-    if (e.pointerId === joyPointerId) resetJoystick();
+    if (e.pointerId === joyPointerId) {
+      e.preventDefault();
+      resetJoystick();
+    }
   });
   joystick.addEventListener('pointercancel', (e) => {
     if (e.pointerId === joyPointerId) resetJoystick();
@@ -247,24 +342,26 @@
 
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (btnPointerId !== null) return;
       btnPointerId = e.pointerId;
       lastX = e.clientX;
       lastY = e.clientY;
-      btn.setPointerCapture(e.pointerId);
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
 
+      const action = btn.dataset.tcAction;
       if (btn.dataset.tcSneak) {
         sneakLocked = !sneakLocked;
         btn.classList.toggle('is-active', sneakLocked);
-        setKey('ShiftLeft', sneakLocked);
+        setAction(action, sneakLocked);
         return;
       }
       btn.classList.add('is-active');
-      if (btn.dataset.tcKey) setKey(btn.dataset.tcKey, true);
-      if (btn.dataset.tcMouse !== undefined) sendMouse(Number(btn.dataset.tcMouse), true);
+      if (action) setAction(action, true);
     });
 
     btn.addEventListener('pointermove', (e) => {
       if (e.pointerId !== btnPointerId || !btn.dataset.tcLook) return;
+      e.preventDefault();
       emitLook((e.clientX - lastX) * 1.4, (e.clientY - lastY) * 1.4);
       lastX = e.clientX;
       lastY = e.clientY;
@@ -272,14 +369,36 @@
 
     const release = (e) => {
       if (e.pointerId !== btnPointerId) return;
+      e.preventDefault();
       btnPointerId = null;
-      if (!btn.dataset.tcSneak) btn.classList.remove('is-active');
-      if (btn.dataset.tcKey) setKey(btn.dataset.tcKey, false);
-      if (btn.dataset.tcMouse !== undefined) sendMouse(Number(btn.dataset.tcMouse), false);
+      if (btn.dataset.tcSneak) return;
+      btn.classList.remove('is-active');
+      if (btn.dataset.tcAction) setAction(btn.dataset.tcAction, false);
     };
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);
   });
+
+  let closePointerId = null;
+  closeBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (closePointerId !== null) return;
+    closePointerId = e.pointerId;
+    try { closeBtn.setPointerCapture(e.pointerId); } catch (_) {}
+    closeBtn.classList.add('is-active');
+    setAction('key.pause', true);
+  });
+  const releaseClose = (e) => {
+    if (e.pointerId !== closePointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePointerId = null;
+    closeBtn.classList.remove('is-active');
+    setAction('key.pause', false);
+  };
+  closeBtn.addEventListener('pointerup', releaseClose);
+  closeBtn.addEventListener('pointercancel', releaseClose);
 
   // 6. Viewport look + tap-to-use / hold-to-break on #clouds-canvas
   let viewPointerId = null;
@@ -291,32 +410,41 @@
   let viewHoldingBreak = false;
   let holdTimer = null;
 
-  if (canvas) {
-    // Prevent pointer lock on touch when touch controls are enabled
-    canvas.addEventListener('mousedown', (e) => {
-      if (isEnabled() && e.isTrusted) e.stopImmediatePropagation();
-    }, true);
+  function releaseAllInputs() {
+    resetJoystick();
+    sneakLocked = false;
+    closePointerId = null;
+    closeBtn.classList.remove('is-active');
+    overlay.querySelectorAll('.tc-btn').forEach((b) => b.classList.remove('is-active'));
+    Array.from(activeActions).forEach((m) => setAction(m, false));
+    clearTimeout(holdTimer);
+    viewPointerId = null;
+    viewHoldingBreak = false;
+  }
 
+  if (canvas) {
     canvas.addEventListener('pointerdown', (e) => {
-      if (!isEnabled() || !engineRunning || e.pointerType === 'mouse') return;
+      if (!isEnabled() || !engineRunning || !inWorld || e.pointerType === 'mouse') return;
       if (viewPointerId !== null) return;
+      e.preventDefault();
       viewPointerId = e.pointerId;
       viewStartX = viewLastX = e.clientX;
       viewStartY = viewLastY = e.clientY;
       viewMoved = false;
       viewHoldingBreak = false;
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
 
       holdTimer = setTimeout(() => {
         if (!viewMoved && viewPointerId === e.pointerId) {
           viewHoldingBreak = true;
-          sendMouse(0, true);
+          setAction('key.attack', true);
         }
       }, 260);
     });
 
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerId !== viewPointerId) return;
+      e.preventDefault();
       const dx = e.clientX - viewLastX;
       const dy = e.clientY - viewLastY;
       if (!viewMoved && Math.hypot(e.clientX - viewStartX, e.clientY - viewStartY) > 10) {
@@ -332,26 +460,46 @@
       if (e.pointerId !== viewPointerId) return;
       clearTimeout(holdTimer);
       if (viewHoldingBreak) {
-        sendMouse(0, false);
+        setAction('key.attack', false);
       } else if (!viewMoved) {
-        sendMouse(2, true);
-        setTimeout(() => sendMouse(2, false), 50);
+        setAction('key.use', true);
+        setTimeout(() => setAction('key.use', false), 50);
       }
       viewPointerId = null;
+      viewHoldingBreak = false;
     };
     canvas.addEventListener('pointerup', endView);
     canvas.addEventListener('pointercancel', endView);
   }
 
-  // 7. Sync visibility with modals + inject Options toggle
+  window.addEventListener('blur', releaseAllInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAllInputs();
+  });
+
+  // 7. Sync visibility with modals + inWorld state + inject Options toggle
   function syncVisibility() {
     const enabled = isEnabled();
     document.body.classList.toggle('touch-controls-active', enabled);
-    const modalOpen = ['onboarding-modal', 'options-modal', 'error-modal'].some((id) => {
+    if (window.CloudsWeb && typeof window.CloudsWeb.setTouchActive === 'function') {
+      window.CloudsWeb.setTouchActive(enabled);
+    }
+    const modalOpen = ['onboarding-modal', 'options-modal', 'error-modal', 'quit-modal'].some((id) => {
       const el = document.getElementById(id);
       return el && !el.hidden;
     });
-    overlay.hidden = !(enabled && engineRunning && !modalOpen);
+    const showOverlay = enabled && engineRunning && inWorld && !modalOpen;
+    const showCloseBtn = enabled && engineRunning && hasEnteredWorld && !inWorld && !modalOpen;
+    if (!showOverlay && !overlay.hidden) {
+      releaseAllInputs();
+    }
+    if (!showCloseBtn && !closeBtn.hidden) {
+      closePointerId = null;
+      closeBtn.classList.remove('is-active');
+      setAction('key.pause', false);
+    }
+    overlay.hidden = !showOverlay;
+    closeBtn.hidden = !showCloseBtn;
   }
 
   function injectOptionsToggle() {
@@ -383,10 +531,18 @@
 
   window.addEventListener('clouds:launch', () => {
     engineRunning = true;
+    inWorld = false;
+    hasEnteredWorld = false;
     syncVisibility();
   });
 
-  ['onboarding-modal', 'options-modal', 'error-modal'].forEach((id) => {
+  window.addEventListener('clouds:screenstate', (ev) => {
+    inWorld = Boolean(ev?.detail?.inWorld);
+    if (inWorld) hasEnteredWorld = true;
+    syncVisibility();
+  });
+
+  ['onboarding-modal', 'options-modal', 'error-modal', 'quit-modal'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) new MutationObserver(syncVisibility).observe(el, { attributes: true, attributeFilter: ['hidden'] });
   });

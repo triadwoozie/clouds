@@ -22,9 +22,13 @@ impl Game<'_> {
     /// an active window, as it cannot grab the real one.
     pub(super) fn apply_mouse_look(&mut self) {
         #[cfg(target_arch = "wasm32")]
+        let touch_active = crate::web_options::is_web_touch_active();
+        #[cfg(not(target_arch = "wasm32"))]
+        let touch_active = false;
+        #[cfg(target_arch = "wasm32")]
         {
-            let locked = crate::web_options::is_web_pointer_locked();
-            if locked {
+            let locked = !touch_active && crate::web_options::is_web_pointer_locked();
+            if locked || touch_active {
                 self.focused = true;
             }
             if self.captured != locked {
@@ -36,7 +40,7 @@ impl Game<'_> {
             }
             let (dx, dy) = crate::web_options::take_web_mouse_motion();
             if (dx != 0.0 || dy != 0.0)
-                && locked
+                && (locked || touch_active)
                 && self.screen == Screen::Playing
                 && self.keyboard_mouse
                 && !self.pad_radial_captures()
@@ -47,7 +51,7 @@ impl Game<'_> {
         }
         let look = self.look_options();
         let time = self.started.elapsed().as_secs_f64();
-        let pointer = self.captured || self.agent_pointer;
+        let pointer = self.captured || self.agent_pointer || touch_active;
         let grabbed = pointer
             && self.screen == Screen::Playing
             && (self.player.is_some() || self.studio.flying());
@@ -209,7 +213,7 @@ impl Game<'_> {
         let was_grabbed = self.captured;
         #[cfg(target_arch = "wasm32")]
         {
-            if capture {
+            if capture && !crate::web_options::is_web_touch_active() {
                 self.mouse.set_ignore_first_move();
                 crate::web_options::request_web_pointer_lock();
             } else {

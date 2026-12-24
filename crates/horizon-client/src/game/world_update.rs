@@ -328,7 +328,11 @@ impl Game<'_> {
             let g = &self.settings.horizon;
             let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0;
             // The meshes, once copied, are freed by a worker (`Streaming::free`).
-            let max_at_once = if cfg!(target_arch = "wasm32") { 2 } else { AUTO_UPLOADS_AT_ONCE };
+            let max_at_once = if cfg!(target_arch = "wasm32") {
+                if arriving { 6 } else { 4 }
+            } else {
+                AUTO_UPLOADS_AT_ONCE
+            };
             if !budgeted && self.pending_uploads.is_empty() && uploads.len() <= max_at_once
             {
                 if !uploads.is_empty() {
@@ -346,13 +350,18 @@ impl Game<'_> {
                 // mesh of a waiting section replaces it, and sections of
                 // chunks no longer loaded are dropped.
                 let pending = &mut self.pending_uploads;
-                let fresh: horizon_client::fast_hash::FxHashSet<(i32, i32, i32)> =
-                    uploads.iter().map(|(k, _)| *k).collect();
                 let chunks = &self.world.chunks;
                 let loaded = |k: &(i32, i32, i32)| chunks.contains_key(&(k.0, k.2));
-                let mut spent: Vec<_> = pending
-                    .extract_if(.., |(k, _)| fresh.contains(k) || !loaded(k))
-                    .collect();
+                let had_new = !uploads.is_empty();
+                let mut spent: Vec<_> = if had_new {
+                    let fresh: horizon_client::fast_hash::FxHashSet<(i32, i32, i32)> =
+                        uploads.iter().map(|(k, _)| *k).collect();
+                    pending
+                        .extract_if(.., |(k, _)| fresh.contains(k) || !loaded(k))
+                        .collect()
+                } else {
+                    pending.extract_if(.., |(k, _)| !loaded(k)).collect()
+                };
                 for upload in uploads {
                     if loaded(&upload.0) {
                         pending.push(upload);
@@ -367,10 +376,12 @@ impl Game<'_> {
                     .player
                     .as_ref()
                     .map_or(4, |p| ((p.position.y - bottom) / 16.0).floor() as i32);
-                let far = |k: &(i32, i32, i32)| {
-                    (k.0 - centre.0).pow(2) + (k.1 - cam_y).pow(2) + (k.2 - centre.1).pow(2)
-                };
-                pending.sort_unstable_by_key(|(k, _)| std::cmp::Reverse(far(k)));
+                if had_new {
+                    let far = |k: &(i32, i32, i32)| {
+                        (k.0 - centre.0).pow(2) + (k.1 - cam_y).pow(2) + (k.2 - centre.1).pow(2)
+                    };
+                    pending.sort_unstable_by_key(|(k, _)| std::cmp::Reverse(far(k)));
+                }
                 let (limit, budget) = if budgeted {
                     (
                         g.chunk_updates as usize,
@@ -394,7 +405,7 @@ impl Game<'_> {
                     let size = ((mesh.solid.len() + mesh.translucent.len())
                         * std::mem::size_of::<horizon_client::mesher::TerrainVertex>())
                         as u64;
-                    if (cfg!(target_arch = "wasm32") && count >= 2)
+                    if (cfg!(target_arch = "wasm32") && count >= max_at_once)
                         || (limit > 0 && count >= limit)
                         || (budget > 0 && bytes > 0 && bytes + size > budget)
                     {

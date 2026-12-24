@@ -11,7 +11,22 @@ static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPTIONS_DIRTY: AtomicBool = AtomicBool::new(false);
 static WEB_SKIN_DIRTY: AtomicBool = AtomicBool::new(false);
 static RELOAD_OPTIONS_TXT: AtomicBool = AtomicBool::new(false);
+static TOUCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
+static WEB_TOUCH_ACTIONS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn push_web_touch_action(mapping: String, down: bool) {
+    if let Ok(mut queue) = WEB_TOUCH_ACTIONS.lock() {
+        queue.push((mapping, down));
+    }
+}
+
+pub fn take_web_touch_actions() -> Vec<(String, bool)> {
+    WEB_TOUCH_ACTIONS
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
+}
 
 pub fn request_web_save() {
     SAVE_REQUESTED.store(true, Ordering::Relaxed);
@@ -133,6 +148,14 @@ pub fn take_web_options_reload() -> bool {
     RELOAD_OPTIONS_TXT.swap(false, Ordering::Relaxed)
 }
 
+pub fn set_web_touch_active(active: bool) {
+    TOUCH_ACTIVE.store(active, Ordering::Relaxed);
+}
+
+pub fn is_web_touch_active() -> bool {
+    TOUCH_ACTIVE.load(Ordering::Relaxed)
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn is_web_pointer_locked() -> bool {
     web_sys::window()
@@ -170,3 +193,16 @@ pub fn request_web_pointer_lock() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn exit_web_pointer_lock() {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn notify_web_keybinds(json: &str) {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = onKeybinds)]
+        fn clouds_on_keybinds(json: &str);
+    }
+    clouds_on_keybinds(json);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn notify_web_keybinds(_json: &str) {}

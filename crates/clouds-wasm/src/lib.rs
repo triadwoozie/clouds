@@ -296,10 +296,22 @@ pub fn clouds_vfs_delete_world(name: String) {
     }
 }
 
-/// Forward browser pointer-lock `mousemove` deltas (`movementX`, `movementY`) to the engine.
+/// Forward browser pointer-lock or touch-drag look deltas to the engine.
 #[wasm_bindgen]
 pub fn clouds_on_mouse_motion(dx: f64, dy: f64) {
     horizon_client::web_options::push_web_mouse_motion(dx, dy);
+}
+
+/// Inform the engine whether mobile touch controls are active (bypasses pointer lock).
+#[wasm_bindgen]
+pub fn clouds_set_touch_active(active: bool) {
+    horizon_client::web_options::set_web_touch_active(active);
+}
+
+/// Queue a touch button/joystick input by Minecraft keybind mapping name (e.g. `key.sneak`, `key.togglePerspective`).
+#[wasm_bindgen]
+pub fn clouds_set_touch_action(mapping: String, down: bool) {
+    horizon_client::web_options::push_web_touch_action(mapping, down);
 }
 
 /// Request an immediate world save + flush on the next engine frame.

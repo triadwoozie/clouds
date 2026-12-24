@@ -206,7 +206,9 @@ impl Uploads {
     /// Close this frame's staging buffers: they come back for reuse once the
     /// encoder's submission finishes on the GPU.
     pub fn finish(&mut self, encoder: &wgpu::CommandEncoder) {
-        self.belt.finish_and_recall_on_submit(encoder);
+        if !cfg!(target_arch = "wasm32") {
+            self.belt.finish_and_recall_on_submit(encoder);
+        }
     }
 }
 

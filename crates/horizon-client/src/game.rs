@@ -2512,6 +2512,8 @@ struct Game<'a> {
     /// Native Ok Zoomer-style zoom divisor (2x..10x) and current eased factor.
     zoom_divisor: f32,
     zoom_factor: f32,
+    web_touch_held: horizon_client::fast_hash::FxHashSet<String>,
+    last_web_keybinds_json: String,
     title: Option<Title>,
     /// Armor slots: head, chest, legs, feet.
     armor: [Option<ItemStack>; 4],
@@ -9841,6 +9843,457 @@ impl Game<'_> {
     /// shortcut, a special case) never reaches a controller. If a player could want it on one, give
     /// it a handler both can call and a `gamepad::Route` (screenshot and fullscreen do this). A
     /// screen's own raw keys, text and mods' key hooks stay raw on purpose.
+    fn drain_web_touch_actions(&mut self) {
+        let actions = horizon_client::web_options::take_web_touch_actions();
+        if actions.is_empty() {
+            return;
+        }
+        use horizon_client::keybinds::{KeyBinds, key_code, mouse_button};
+        for (mapping, down) in actions {
+            if mapping == "key.debug" {
+                let action = if down {
+                    horizon_client::debug_keys::KeyAction::Press
+                } else {
+                    horizon_client::debug_keys::KeyAction::Release
+                };
+                self.debug_key(KeyCode::F3, action);
+                continue;
+            }
+            if mapping == "key.pause" {
+                if down {
+                    let _ = self.key_pressed(KeyCode::Escape, KeyCode::Escape);
+                }
+                continue;
+            }
+            if down {
+                self.web_touch_held.insert(mapping.clone());
+            } else {
+                self.web_touch_held.remove(&mapping);
+            }
+            let bound = self.settings.keys.get(&mapping).to_owned();
+            if let Some(btn) = mouse_button(&bound) {
+                let default_btn = mouse_button(KeyBinds::default_of(&mapping)).unwrap_or(btn);
+                let _ = self.mouse_mapping(default_btn, down, Source::Pad);
+                continue;
+            }
+            let default_key = key_code(KeyBinds::default_of(&mapping));
+            let raw_key = key_code(&bound).or(default_key);
+            if let (Some(default_key), Some(raw_key)) = (default_key, raw_key) {
+                match mapping.as_str() {
+                    "key.sneak" => {
+                        self.toggles.0[0].set_down(down, false);
+                        self.sync_toggle(0);
+                    }
+                    "key.sprint" => {
+                        self.toggles.0[1].set_down(down, false);
+                        self.sync_toggle(1);
+                    }
+                    _ => {
+                        let _ = self.mapped_key(default_key, down, false, raw_key, Source::Pad);
+                    }
+                }
+            }
+        }
+    }
+
+    fn sync_web_keybinds(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            const TOUCH_MAPPINGS: &[&str] = &[
+                "key.forward",
+                "key.back",
+                "key.left",
+                "key.right",
+                "key.jump",
+                "key.sneak",
+                "key.sprint",
+                "key.inventory",
+                "key.drop",
+                "key.chat",
+                "key.togglePerspective",
+                "key.attack",
+                "key.use",
+            ];
+            let mut map = serde_json::Map::new();
+            for &m in TOUCH_MAPPINGS {
+                let raw = self.settings.keys.get(m);
+                let label = horizon_client::keybinds::display_name(raw).plain();
+                let mut entry = serde_json::Map::new();
+                entry.insert("key".into(), serde_json::Value::String(raw.to_owned()));
+                entry.insert("label".into(), serde_json::Value::String(label));
+                map.insert(m.to_owned(), serde_json::Value::Object(entry));
+            }
+            let json = serde_json::Value::Object(map).to_string();
+            if json != self.last_web_keybinds_json {
+                self.last_web_keybinds_json = json.clone();
+                horizon_client::web_options::notify_web_keybinds(&json);
+            }
+        }
+    }
+
+    fn touch_to_canvas_pos(
+        &self,
+        pos: winit::dpi::PhysicalPosition<f64>,
+    ) -> winit::dpi::PhysicalPosition<f64> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let (Some(w), Some(r), Some(win)) =
+                (&self.window, &self.renderer, web_sys::window())
+                && let (Ok(iw), Ok(ih)) = (win.inner_width(), win.inner_height())
+                && let (Some(css_w), Some(css_h)) = (iw.as_f64(), ih.as_f64())
+                && css_w > 0.0
+                && css_h > 0.0
+            {
+                let sf = w.scale_factor().max(1.0);
+                let sx = f64::from(r.config.width) / css_w;
+                let sy = f64::from(r.config.height) / css_h;
+                return winit::dpi::PhysicalPosition::new(
+                    (pos.x / sf) * sx,
+                    (pos.y / sf) * sy,
+                );
+            }
+        }
+        pos
+    }
+
+    fn handle_cursor_moved(
+        &mut self,
+        position: winit::dpi::PhysicalPosition<f64>,
+    ) -> Result<()> {
+        if let Some(r) = &self.renderer {
+            let b = HudBatch::new([r.config.width, r.config.height]);
+            let previous = self.cursor;
+            self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
+            if self.studio_mouse_dragged(b.width) {
+                return Ok(());
+            }
+            if self.screen_mouse_dragged(previous) {
+                return Ok(());
+            }
+            if self.dialog_open() {
+                self.dialog_drag();
+            }
+            if self.screen == Screen::BlockEditor {
+                self.block_editor_drag();
+            }
+            if self.screen == Screen::Advancements {
+                self.advancements_drag();
+            }
+            if self.screen == Screen::Stats {
+                self.stats_drag();
+            }
+            if self.screen == Screen::DebugOptions {
+                self.debug_options_drag();
+            }
+            if self.screen == Screen::HudEditor {
+                self.hud_editor_drag();
+            }
+            if self.screen == Screen::WorldOptions {
+                self.world_options_drag();
+            }
+            if self.screen == Screen::Creative {
+                let (_, oy) = Self::creative_origin(&b);
+                self.creative_screen.drag_scrollbar(self.cursor.1 - oy);
+            }
+            if self.screen == Screen::Inventory {
+                self.station_drag();
+                self.recipe_book_drag();
+            }
+            if matches!(self.screen, Screen::Inventory | Screen::Creative) {
+                self.inventory_drag_move();
+            }
+            if self.title_input_active()
+                && let Some(title) = &mut self.title
+            {
+                title.drag(self.cursor, (b.width, b.height));
+                title.drag_field(&self.gui.atlas, self.cursor.0);
+            }
+            if self.dragging && self.screen == Screen::Options {
+                let _ = b;
+                self.options_drag()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_mouse_input(
+        &mut self,
+        event_loop: &dyn EventLoopCtl,
+        state: ElementState,
+        button: MouseButton,
+    ) -> Result<()> {
+        if self.command_prompt.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.command_prompt_click();
+            }
+            return Ok(());
+        }
+        if self.link_prompt.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.link_prompt_click();
+            }
+            return Ok(());
+        }
+        if self.code_of_conduct.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.code_of_conduct_click()?;
+            }
+            return Ok(());
+        }
+        if self.server_packs.prompt.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.pack_prompt_click()?;
+            }
+            return Ok(());
+        }
+        if self.dialog_open() {
+            if button == MouseButton::Left {
+                if state == ElementState::Pressed {
+                    self.dialog_click()?;
+                } else {
+                    self.dialog_release();
+                }
+            }
+            return Ok(());
+        }
+        if self.remote_loading() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.connect_screen_click()?;
+            }
+            return Ok(());
+        }
+        if self.screen == Screen::Win {
+            return Ok(());
+        }
+        if self.screen == Screen::Options {
+            if self.options_waiting_for_key() && state == ElementState::Pressed {
+                self.options_bind_mouse(button)?;
+            } else if matches!(button, MouseButton::Left | MouseButton::Right) {
+                self.options_mouse(
+                    state == ElementState::Pressed,
+                    button == MouseButton::Right,
+                )?;
+            }
+            return Ok(());
+        }
+        if self.title_input_active() {
+            if state == ElementState::Released && button == MouseButton::Left {
+                if let Some(title) = &mut self.title {
+                    title.release();
+                    title.release_field();
+                }
+            } else if state == ElementState::Pressed && button == MouseButton::Left {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| [r.config.width, r.config.height])
+                    .unwrap_or([1, 1]);
+                let b = HudBatch::new(size);
+                let atlas = &self.gui.atlas;
+                let shift = self.has_shift_down();
+                let (action, sound) = self.title.as_mut().map_or((Action::None, false), |t| {
+                    let clicked = t.click(self.cursor.0, self.cursor.1, (b.width, b.height));
+                    t.press_field(atlas, self.cursor, (b.width, b.height), shift);
+                    let rules = t.press_rules(atlas, self.cursor, (b.width, b.height));
+                    (clicked.0, clicked.1 || rules)
+                });
+                self.save_title_options();
+                if sound {
+                    self.audio.play_button_click();
+                }
+                self.title_action(event_loop, action)?;
+                self.reopen_data_packs(event_loop)?;
+            } else if state == ElementState::Pressed && button == MouseButton::Middle {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| [r.config.width, r.config.height])
+                    .unwrap_or([1, 1]);
+                let b = HudBatch::new(size);
+                if let Some(title) = self.title.as_mut() {
+                    title.select_world_at(self.cursor.0, self.cursor.1, (b.width, b.height));
+                }
+            }
+            return Ok(());
+        }
+        if self.book.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| [r.config.width, r.config.height])
+                    .unwrap_or([1, 1]);
+                self.book_click(size);
+            }
+            return Ok(());
+        }
+        if self.sign_edit.is_some() {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| [r.config.width, r.config.height])
+                    .unwrap_or([1, 1]);
+                self.sign_edit_click(size);
+            }
+            return Ok(());
+        }
+        let pressed = state == ElementState::Pressed;
+        if self.studio_mouse_input(pressed, button) {
+            return Ok(());
+        }
+        if matches!(self.screen, Screen::Inventory | Screen::Creative)
+            && let Some(key) = self
+                .settings
+                .keys
+                .container_mouse_key(button, self.creative)
+        {
+            if pressed && self.carried.is_none() {
+                self.inventory_hotkey(key);
+            }
+            return Ok(());
+        }
+        if pressed
+            && (self.sort_mouse_press(button)
+                || self.hud_editor_key_press(&horizon_client::keybinds::mouse_name(button)))
+        {
+            return Ok(());
+        }
+        match self.screen {
+            Screen::Playing => {
+                #[cfg(target_arch = "wasm32")]
+                if pressed
+                    && !self.captured
+                    && !horizon_client::web_options::is_web_touch_active()
+                {
+                    if button == MouseButton::Left {
+                        self.capture(true);
+                    }
+                    return Ok(());
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if pressed && !self.captured {
+                    self.capture(true);
+                    return Ok(());
+                }
+                self.extras_mouse(button, pressed);
+                if pressed
+                    && self.settings.keys.get("key.smoothCamera")
+                        == horizon_client::keybinds::mouse_name(button)
+                {
+                    self.smooth_camera_action();
+                }
+                let input = horizon_client::keybinds::mouse_name(button);
+                for mapped in self.settings.keys.translate_mouse_all(button) {
+                    match mapped {
+                        Err(b) if !self.shared_default_acts(b, Some(input.as_str())) => {}
+                        Err(b) => self.mouse_mapping(b, pressed, Source::Keyboard)?,
+                        Ok(k) if pressed => {
+                            self.keys.insert(k);
+                            self.key_pressed(k, k)?;
+                        }
+                        Ok(k) => {
+                            self.keys.remove(&k);
+                        }
+                    }
+                }
+            }
+            Screen::Inventory | Screen::Creative
+                if !matches!(button, MouseButton::Left | MouseButton::Right) =>
+            {
+                if self.settings.keys.get("key.pickItem")
+                    == horizon_client::keybinds::mouse_name(button)
+                {
+                    if pressed {
+                        self.inventory_pick_press();
+                    } else {
+                        self.inventory_pick_release();
+                    }
+                    if let Some(key) = self.container {
+                        self.container_changed(key);
+                    }
+                }
+            }
+            Screen::Inventory if pressed => {
+                self.inventory_press(button == MouseButton::Right);
+                if let Some(key) = self.container {
+                    self.container_changed(key);
+                }
+            }
+            Screen::Inventory => {
+                self.inventory_mouse_release(button == MouseButton::Right);
+                self.station_release();
+                self.recipe_book_release();
+            }
+            Screen::Chat if pressed && button == MouseButton::Left => self.chat_click(),
+            Screen::Creative if pressed => {
+                self.click_creative(button == MouseButton::Right);
+            }
+            Screen::Creative => {
+                if button == MouseButton::Left {
+                    self.creative_screen.release();
+                }
+                self.inventory_mouse_release(button == MouseButton::Right);
+            }
+            Screen::Paused if pressed && button == MouseButton::Left && self.pause_menu => {
+                self.pause_click()?
+            }
+            Screen::WorldOptions if pressed && button == MouseButton::Left => {
+                self.world_options_click()
+            }
+            Screen::ServerLinks if pressed && button == MouseButton::Left => {
+                self.server_links_click()?
+            }
+            Screen::DebugOptions if pressed && button == MouseButton::Left => {
+                self.debug_options_click()
+            }
+            Screen::DebugOptions if button == MouseButton::Left => self.debug_options_release(),
+            Screen::HudEditor
+                if pressed && matches!(button, MouseButton::Left | MouseButton::Right) =>
+            {
+                self.hud_editor_press(button == MouseButton::Right)
+            }
+            Screen::HudEditor if button == MouseButton::Left => self.hud_editor_release(),
+            Screen::ConfirmLink if pressed && button == MouseButton::Left => {
+                self.confirm_link_click()
+            }
+            Screen::DialogWarning if pressed && button == MouseButton::Left => {
+                self.dialog_warning_click()?
+            }
+            Screen::WorldOptions if button == MouseButton::Left => self.world_options_release(),
+            Screen::Friends if pressed && button == MouseButton::Left => {
+                self.friends_screen_click()
+            }
+            Screen::Social if pressed && button == MouseButton::Left => self.social_click(),
+            Screen::CommandBlock if pressed && button == MouseButton::Left => {
+                self.command_block_click()
+            }
+            Screen::BlockEditor if pressed && button == MouseButton::Left => {
+                self.block_editor_click()
+            }
+            Screen::BlockEditor if button == MouseButton::Left => self.block_editor_release(),
+            Screen::Dead if pressed && button == MouseButton::Left => self.death_click()?,
+            Screen::Advancements if button == MouseButton::Left => {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map_or([1, 1], |r| [r.config.width, r.config.height]);
+                self.advancements_mouse(pressed, size);
+            }
+            Screen::Stats if pressed && button == MouseButton::Left => {
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map_or([1, 1], |r| [r.config.width, r.config.height]);
+                self.stats_click(size);
+            }
+            Screen::Stats if button == MouseButton::Left => self.stats_release(),
+            Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn handle_window_event_inner(&mut self, event_loop: &dyn EventLoopCtl, mut event: WindowEvent) {
         if let WindowEvent::Focused(false) = &event {
             self.physical_keys.clear();
@@ -10280,57 +10733,42 @@ impl Game<'_> {
                     }
                 }
                 WindowEvent::CursorMoved { position, .. } => {
-                    if let Some(r) = &self.renderer {
-                        let b = HudBatch::new([r.config.width, r.config.height]);
-                        let previous = self.cursor;
-                        self.cursor = (position.x as f32 / b.scale, position.y as f32 / b.scale);
-                        if self.studio_mouse_dragged(b.width) {
-                            return Ok(());
-                        }
-                        if self.screen_mouse_dragged(previous) {
-                            return Ok(());
-                        }
-                        if self.dialog_open() {
-                            self.dialog_drag();
-                        }
-                        if self.screen == Screen::BlockEditor {
-                            self.block_editor_drag();
-                        }
-                        if self.screen == Screen::Advancements {
-                            self.advancements_drag();
-                        }
-                        if self.screen == Screen::Stats {
-                            self.stats_drag();
-                        }
-                        if self.screen == Screen::DebugOptions {
-                            self.debug_options_drag();
-                        }
-                        if self.screen == Screen::HudEditor {
-                            self.hud_editor_drag();
-                        }
-                        if self.screen == Screen::WorldOptions {
-                            self.world_options_drag();
-                        }
-                        if self.screen == Screen::Creative {
-                            let (_, oy) = Self::creative_origin(&b);
-                            self.creative_screen.drag_scrollbar(self.cursor.1 - oy);
-                        }
-                        if self.screen == Screen::Inventory {
-                            self.station_drag();
-                            self.recipe_book_drag();
-                        }
-                        if matches!(self.screen, Screen::Inventory | Screen::Creative) {
-                            self.inventory_drag_move();
-                        }
-                        if self.title_input_active()
-                            && let Some(title) = &mut self.title
-                        {
-                            title.drag(self.cursor, (b.width, b.height));
-                            title.drag_field(&self.gui.atlas, self.cursor.0);
-                        }
-                        if self.dragging && self.screen == Screen::Options {
-                            let _ = b;
-                            self.options_drag()?;
+                    self.handle_cursor_moved(position)?;
+                }
+                WindowEvent::Touch(touch) => {
+                    let in_world_touch = self.screen == Screen::Playing
+                        && !self.title_input_active()
+                        && self.book.is_none()
+                        && self.sign_edit.is_none()
+                        && !self.dialog_open()
+                        && self.command_prompt.is_none()
+                        && self.link_prompt.is_none()
+                        && self.code_of_conduct.is_none()
+                        && self.server_packs.prompt.is_none()
+                        && horizon_client::web_options::is_web_touch_active();
+                    if !in_world_touch {
+                        let pos = self.touch_to_canvas_pos(touch.location);
+                        match touch.phase {
+                            winit::event::TouchPhase::Started => {
+                                self.handle_cursor_moved(pos)?;
+                                self.handle_mouse_input(
+                                    event_loop,
+                                    ElementState::Pressed,
+                                    MouseButton::Left,
+                                )?;
+                            }
+                            winit::event::TouchPhase::Moved => {
+                                self.handle_cursor_moved(pos)?;
+                            }
+                            winit::event::TouchPhase::Ended
+                            | winit::event::TouchPhase::Cancelled => {
+                                self.handle_cursor_moved(pos)?;
+                                self.handle_mouse_input(
+                                    event_loop,
+                                    ElementState::Released,
+                                    MouseButton::Left,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -10493,303 +10931,8 @@ impl Game<'_> {
                         self.advancements_scroll(scaled(raw_x) as f32, d);
                     }
                 }
-                WindowEvent::MouseInput { state, button, .. } if self.command_prompt.is_some() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        self.command_prompt_click();
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. } if self.link_prompt.is_some() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        self.link_prompt_click();
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. } if self.code_of_conduct.is_some() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        self.code_of_conduct_click()?;
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. }
-                    if self.server_packs.prompt.is_some() =>
-                {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        self.pack_prompt_click()?;
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. } if self.dialog_open() => {
-                    if button == MouseButton::Left {
-                        if state == ElementState::Pressed {
-                            self.dialog_click()?;
-                        } else {
-                            self.dialog_release();
-                        }
-                    }
-                }
-                // ConnectScreen's Cancel, under the prompts and dialogs above.
-                WindowEvent::MouseInput { state, button, .. } if self.remote_loading() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        self.connect_screen_click()?;
-                    }
-                }
-                WindowEvent::MouseInput { .. } if self.screen == Screen::Win => {}
-                WindowEvent::MouseInput { state, button, .. } if self.screen == Screen::Options => {
-                    if self.options_waiting_for_key() && state == ElementState::Pressed {
-                        self.options_bind_mouse(button)?;
-                    } else if matches!(button, MouseButton::Left | MouseButton::Right) {
-                        self.options_mouse(
-                            state == ElementState::Pressed,
-                            button == MouseButton::Right,
-                        )?;
-                    }
-                }
-                WindowEvent::MouseInput {
-                    state: ElementState::Released,
-                    button: MouseButton::Left,
-                    ..
-                } if self.title_input_active() && self.screen != Screen::Options => {
-                    if let Some(title) = &mut self.title {
-                        title.release();
-                        title.release_field();
-                    }
-                }
-                WindowEvent::MouseInput {
-                    state,
-                    button: MouseButton::Left,
-                    ..
-                } if self.title_input_active() && state == ElementState::Pressed => {
-                    let size = self
-                        .renderer
-                        .as_ref()
-                        .map(|r| [r.config.width, r.config.height])
-                        .unwrap_or([1, 1]);
-                    let b = HudBatch::new(size);
-                    let atlas = &self.gui.atlas;
-                    let shift = self.has_shift_down();
-                    let (action, sound) = self.title.as_mut().map_or((Action::None, false), |t| {
-                        let clicked = t.click(self.cursor.0, self.cursor.1, (b.width, b.height));
-                        t.press_field(atlas, self.cursor, (b.width, b.height), shift);
-                        let rules = t.press_rules(atlas, self.cursor, (b.width, b.height));
-                        (clicked.0, clicked.1 || rules)
-                    });
-                    self.save_title_options();
-                    if sound {
-                        self.audio.play_button_click();
-                    }
-                    self.title_action(event_loop, action)?;
-                    self.reopen_data_packs(event_loop)?;
-                }
-                // AbstractSelectionList.mouseClicked: the world list takes a
-                // click of any button, so the middle one selects its row
-                // without joining (only the left click's play icon or its
-                // click on the selected row does that).
-                WindowEvent::MouseInput {
-                    state: ElementState::Pressed,
-                    button: MouseButton::Middle,
-                    ..
-                } if self.title_input_active() && self.screen != Screen::Options => {
-                    let size = self
-                        .renderer
-                        .as_ref()
-                        .map(|r| [r.config.width, r.config.height])
-                        .unwrap_or([1, 1]);
-                    let b = HudBatch::new(size);
-                    if let Some(title) = self.title.as_mut() {
-                        title.select_world_at(self.cursor.0, self.cursor.1, (b.width, b.height));
-                    }
-                }
-                WindowEvent::MouseInput { .. } if self.title_input_active() => {}
-                WindowEvent::MouseInput { state, button, .. } if self.book.is_some() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        let size = self
-                            .renderer
-                            .as_ref()
-                            .map(|r| [r.config.width, r.config.height])
-                            .unwrap_or([1, 1]);
-                        self.book_click(size);
-                    }
-                }
-                WindowEvent::MouseInput { state, button, .. } if self.sign_edit.is_some() => {
-                    if state == ElementState::Pressed && button == MouseButton::Left {
-                        let size = self
-                            .renderer
-                            .as_ref()
-                            .map(|r| [r.config.width, r.config.height])
-                            .unwrap_or([1, 1]);
-                        self.sign_edit_click(size);
-                    }
-                }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    let pressed = state == ElementState::Pressed;
-                    if self.studio_mouse_input(pressed, button) {
-                        return Ok(());
-                    }
-                    if matches!(self.screen, Screen::Inventory | Screen::Creative)
-                        && let Some(key) = self
-                            .settings
-                            .keys
-                            .container_mouse_key(button, self.creative)
-                    {
-                        if pressed && self.carried.is_none() {
-                            self.inventory_hotkey(key);
-                        }
-                        // Neither edge of a bound button is an ordinary slot click.
-                        return Ok(());
-                    }
-                    if pressed
-                        && (self.sort_mouse_press(button)
-                            || self.hud_editor_key_press(&horizon_client::keybinds::mouse_name(
-                                button,
-                            )))
-                    {
-                        return Ok(());
-                    }
-                    match self.screen {
-                        Screen::Playing => {
-                            #[cfg(target_arch = "wasm32")]
-                            if pressed && !self.captured {
-                                if button == MouseButton::Left {
-                                    self.capture(true);
-                                }
-                                return Ok(());
-                            }
-                            #[cfg(not(target_arch = "wasm32"))]
-                            if pressed && !self.captured {
-                                self.capture(true);
-                                return Ok(());
-                            }
-                            self.extras_mouse(button, pressed);
-                            if pressed
-                                && self.settings.keys.get("key.smoothCamera")
-                                    == horizon_client::keybinds::mouse_name(button)
-                            {
-                                self.smooth_camera_action();
-                            }
-                            let input = horizon_client::keybinds::mouse_name(button);
-                            for mapped in self.settings.keys.translate_mouse_all(button) {
-                                match mapped {
-                                    Err(b)
-                                        if !self.shared_default_acts(b, Some(input.as_str())) => {}
-                                    Err(b) => self.mouse_mapping(b, pressed, Source::Keyboard)?,
-                                    Ok(k) if pressed => {
-                                        self.keys.insert(k);
-                                        self.key_pressed(k, k)?;
-                                    }
-                                    Ok(k) => {
-                                        self.keys.remove(&k);
-                                    }
-                                }
-                            }
-                        }
-                        Screen::Inventory | Screen::Creative
-                            if !matches!(button, MouseButton::Left | MouseButton::Right) =>
-                        {
-                            // AbstractContainerScreen: another button clicks
-                            // a slot only as the pick block key (its hotbar
-                            // keys were handled above).
-                            if self.settings.keys.get("key.pickItem")
-                                == horizon_client::keybinds::mouse_name(button)
-                            {
-                                if pressed {
-                                    self.inventory_pick_press();
-                                } else {
-                                    self.inventory_pick_release();
-                                }
-                                if let Some(key) = self.container {
-                                    self.container_changed(key);
-                                }
-                            }
-                        }
-                        Screen::Inventory if pressed => {
-                            self.inventory_press(button == MouseButton::Right);
-                            if let Some(key) = self.container {
-                                self.container_changed(key);
-                            }
-                        }
-                        Screen::Inventory => {
-                            self.inventory_mouse_release(button == MouseButton::Right);
-                            self.station_release();
-                            self.recipe_book_release();
-                        }
-                        Screen::Chat if pressed && button == MouseButton::Left => self.chat_click(),
-                        Screen::Creative if pressed => {
-                            self.click_creative(button == MouseButton::Right);
-                        }
-                        Screen::Creative => {
-                            if button == MouseButton::Left {
-                                self.creative_screen.release();
-                            }
-                            self.inventory_mouse_release(button == MouseButton::Right);
-                        }
-                        Screen::Paused
-                            if pressed && button == MouseButton::Left && self.pause_menu =>
-                        {
-                            self.pause_click()?
-                        }
-                        Screen::WorldOptions if pressed && button == MouseButton::Left => {
-                            self.world_options_click()
-                        }
-                        Screen::ServerLinks if pressed && button == MouseButton::Left => {
-                            self.server_links_click()?
-                        }
-                        Screen::DebugOptions if pressed && button == MouseButton::Left => {
-                            self.debug_options_click()
-                        }
-                        Screen::DebugOptions if button == MouseButton::Left => {
-                            self.debug_options_release()
-                        }
-                        Screen::HudEditor
-                            if pressed
-                                && matches!(button, MouseButton::Left | MouseButton::Right) =>
-                        {
-                            self.hud_editor_press(button == MouseButton::Right)
-                        }
-                        Screen::HudEditor if button == MouseButton::Left => {
-                            self.hud_editor_release()
-                        }
-                        Screen::ConfirmLink if pressed && button == MouseButton::Left => {
-                            self.confirm_link_click()
-                        }
-                        Screen::DialogWarning if pressed && button == MouseButton::Left => {
-                            self.dialog_warning_click()?
-                        }
-                        Screen::WorldOptions if button == MouseButton::Left => {
-                            self.world_options_release()
-                        }
-                        Screen::Friends if pressed && button == MouseButton::Left => {
-                            self.friends_screen_click()
-                        }
-                        Screen::Social if pressed && button == MouseButton::Left => {
-                            self.social_click()
-                        }
-                        Screen::CommandBlock if pressed && button == MouseButton::Left => {
-                            self.command_block_click()
-                        }
-                        Screen::BlockEditor if pressed && button == MouseButton::Left => {
-                            self.block_editor_click()
-                        }
-                        Screen::BlockEditor if button == MouseButton::Left => {
-                            self.block_editor_release()
-                        }
-                        Screen::Dead if pressed && button == MouseButton::Left => {
-                            self.death_click()?
-                        }
-                        Screen::Advancements if button == MouseButton::Left => {
-                            let size = self
-                                .renderer
-                                .as_ref()
-                                .map_or([1, 1], |r| [r.config.width, r.config.height]);
-                            self.advancements_mouse(pressed, size);
-                        }
-                        Screen::Stats if pressed && button == MouseButton::Left => {
-                            let size = self
-                                .renderer
-                                .as_ref()
-                                .map_or([1, 1], |r| [r.config.width, r.config.height]);
-                            self.stats_click(size);
-                        }
-                        Screen::Stats if button == MouseButton::Left => self.stats_release(),
-                        Screen::GameModeSwitcher if !pressed => self.switcher_release(button),
-                        _ => {}
-                    }
+                    self.handle_mouse_input(event_loop, state, button)?;
                 }
                 // ConfirmScreen.keyPressed: Escape answers no, once its delay is over.
                 WindowEvent::KeyboardInput { event, .. }
@@ -11134,6 +11277,8 @@ impl Game<'_> {
                     }
                     let updated = Instant::now();
                     self.track_toggle_screens();
+                    self.drain_web_touch_actions();
+                    self.sync_web_keybinds();
                     self.heal_hold_latches();
                     // For the hooks above the engine (the "I'm playing" ping): said when it changes.
                     horizon_hooks::engine::published(self.is_published());
@@ -11242,7 +11387,12 @@ impl Game<'_> {
                         {
                             static LAST_IN_WORLD: std::sync::atomic::AtomicBool =
                                 std::sync::atomic::AtomicBool::new(false);
-                            let in_world = self.title.is_none() && self.player.is_some();
+                            let in_world = self.title.is_none()
+                                && self.player.is_some()
+                                && self.screen == Screen::Playing
+                                && self.book.is_none()
+                                && self.sign_edit.is_none()
+                                && !self.dialog_open();
                             if LAST_IN_WORLD.swap(in_world, std::sync::atomic::Ordering::Relaxed)
                                 != in_world
                             {
@@ -11780,6 +11930,8 @@ impl<'a> Game<'a> {
             frame_ticks: 0.0,
             zoom_divisor: 4.0,
             zoom_factor: 1.0,
+            web_touch_held: Default::default(),
+            last_web_keybinds_json: String::new(),
             title: None,
             armor: [None, None, None, None],
             offhand: None,
