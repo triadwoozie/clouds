@@ -18,7 +18,7 @@
   const style = document.createElement('style');
   style.textContent = `
     html, body, #clouds-canvas {
-      height: 100dvh;
+      height: 100lvh;
       touch-action: none;
       overscroll-behavior: none;
     }
