@@ -9,6 +9,7 @@
   let engineRunning = false;
   let inWorld = false;
   let hasEnteredWorld = false;
+  let textInputActive = false;
   let sneakLocked = false;
 
   const isEnabled = () => (mode === 'on' ? true : mode === 'off' ? false : isTouchDevice());
@@ -152,6 +153,50 @@
       background: rgba(74, 222, 128, 0.38);
       border-color: rgba(74, 222, 128, 0.85);
     }
+    .tc-ime-btn {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top, 10px));
+      right: calc(max(12px, env(safe-area-inset-right, 12px)) + 44px);
+      z-index: 26;
+      width: 38px;
+      height: 38px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(0, 0, 0, 0.75);
+      color: #f4f6fa;
+      font: 600 17px/1 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+      pointer-events: auto;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+    .tc-ime-btn[hidden] { display: none !important; }
+    .tc-ime-btn.is-active {
+      background: rgba(74, 222, 128, 0.38);
+      border-color: rgba(74, 222, 128, 0.85);
+    }
+    .tc-ime-input {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0.001;
+      font-size: 16px;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      background: transparent;
+      color: transparent;
+      caret-color: transparent;
+      pointer-events: none;
+      z-index: -1;
+    }
   `;
   document.head.appendChild(style);
 
@@ -187,6 +232,26 @@
   closeBtn.textContent = '✕';
   closeBtn.setAttribute('aria-label', 'Close menu');
   document.body.appendChild(closeBtn);
+
+  const imeBtn = document.createElement('button');
+  imeBtn.type = 'button';
+  imeBtn.className = 'tc-ime-btn';
+  imeBtn.hidden = true;
+  imeBtn.textContent = '⌨';
+  imeBtn.setAttribute('aria-label', 'Open keyboard');
+  document.body.appendChild(imeBtn);
+
+  const imeInput = document.createElement('input');
+  imeInput.type = 'text';
+  imeInput.id = 'clouds-ime-input';
+  imeInput.className = 'tc-ime-input';
+  imeInput.autocomplete = 'off';
+  imeInput.setAttribute('autocorrect', 'off');
+  imeInput.setAttribute('autocapitalize', 'off');
+  imeInput.spellcheck = false;
+  imeInput.enterKeyHint = 'done';
+  imeInput.setAttribute('aria-label', 'Mobile text input');
+  document.body.appendChild(imeInput);
 
   const canvas = document.getElementById('clouds-canvas');
   const joystick = document.getElementById('tc-joystick');
@@ -374,10 +439,148 @@
       if (btn.dataset.tcSneak) return;
       btn.classList.remove('is-active');
       if (btn.dataset.tcAction) setAction(btn.dataset.tcAction, false);
+      if (btn.dataset.tcAction === 'key.chat' && isEnabled()) {
+        focusImeInput('send');
+      }
     };
     btn.addEventListener('pointerup', release);
     btn.addEventListener('pointercancel', release);
   });
+
+  // 5b. Mobile virtual keyboard proxy (#clouds-ime-input + Keyboard button)
+  let imePrevValue = '';
+  let imeComposing = false;
+
+  function sendTextCommit(text) {
+    if (!text) return;
+    if (window.CloudsWeb && typeof window.CloudsWeb.sendTextInput === 'function') {
+      window.CloudsWeb.sendTextInput(text);
+    }
+  }
+
+  function sendTextControlKey(key) {
+    if (window.CloudsWeb && typeof window.CloudsWeb.sendTextKey === 'function') {
+      window.CloudsWeb.sendTextKey(key);
+    }
+  }
+
+  function focusImeInput(hint = 'done') {
+    if (!isEnabled()) return;
+    imeInput.enterKeyHint = hint;
+    imeInput.value = '';
+    imePrevValue = '';
+    imeComposing = false;
+    try {
+      imeInput.focus({ preventScroll: true });
+    } catch (_) {
+      imeInput.focus();
+    }
+  }
+
+  function blurImeInput(restoreCanvas = true) {
+    imeComposing = false;
+    imePrevValue = '';
+    imeInput.value = '';
+    if (document.activeElement === imeInput) {
+      imeInput.blur();
+    }
+    if (restoreCanvas && canvas && typeof canvas.focus === 'function') {
+      try {
+        canvas.focus({ preventScroll: true });
+      } catch (_) {}
+    }
+  }
+
+  function flushImeDiff() {
+    if (!isEnabled()) return;
+    const val = imeInput.value;
+    let common = 0;
+    const minLen = Math.min(imePrevValue.length, val.length);
+    while (common < minLen && imePrevValue[common] === val[common]) {
+      common++;
+    }
+    const deleted = imePrevValue.length - common;
+    for (let i = 0; i < deleted; i++) {
+      sendTextControlKey('Backspace');
+    }
+    const added = val.slice(common);
+    if (added) {
+      sendTextCommit(added);
+    }
+    imePrevValue = val;
+    if (val.length > 64) {
+      imeInput.value = '';
+      imePrevValue = '';
+    }
+  }
+
+  imeInput.addEventListener('compositionstart', () => {
+    if (!isEnabled()) return;
+    imeComposing = true;
+  });
+  imeInput.addEventListener('compositionend', () => {
+    if (!isEnabled()) return;
+    imeComposing = false;
+    flushImeDiff();
+  });
+  imeInput.addEventListener('input', () => {
+    if (!isEnabled() || imeComposing) return;
+    flushImeDiff();
+  });
+  imeInput.addEventListener('keydown', (e) => {
+    if (!isEnabled()) return;
+    e.stopPropagation();
+    if (e.key === 'Backspace' && imeInput.value.length === 0) {
+      e.preventDefault();
+      sendTextControlKey('Backspace');
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (imeComposing) {
+        imeComposing = false;
+        flushImeDiff();
+      }
+      sendTextControlKey('Enter');
+      blurImeInput(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      sendTextControlKey('Escape');
+      blurImeInput(true);
+    }
+  });
+  imeInput.addEventListener('blur', () => {
+    imeComposing = false;
+    imePrevValue = '';
+    imeInput.value = '';
+  });
+
+  let imeBtnPointerId = null;
+  imeBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (imeBtnPointerId !== null) return;
+    imeBtnPointerId = e.pointerId;
+    imeBtn.classList.add('is-active');
+    focusImeInput(!inWorld ? 'send' : 'done');
+  });
+  const releaseImeBtn = (e) => {
+    if (e.pointerId !== imeBtnPointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    imeBtnPointerId = null;
+    imeBtn.classList.remove('is-active');
+  };
+  imeBtn.addEventListener('pointerup', releaseImeBtn);
+  imeBtn.addEventListener('pointercancel', releaseImeBtn);
+
+  if (window.visualViewport) {
+    const syncViewportTop = () => {
+      const topPx = Math.max(10, Math.round(window.visualViewport.offsetTop + 10));
+      closeBtn.style.top = `${topPx}px`;
+      imeBtn.style.top = `${topPx}px`;
+    };
+    window.visualViewport.addEventListener('resize', syncViewportTop);
+    window.visualViewport.addEventListener('scroll', syncViewportTop);
+  }
 
   let closePointerId = null;
   closeBtn.addEventListener('pointerdown', (e) => {
@@ -395,6 +598,7 @@
     e.stopPropagation();
     closePointerId = null;
     closeBtn.classList.remove('is-active');
+    blurImeInput(true);
     setAction('key.pause', false);
   };
   closeBtn.addEventListener('pointerup', releaseClose);
@@ -490,6 +694,7 @@
     });
     const showOverlay = enabled && engineRunning && inWorld && !modalOpen;
     const showCloseBtn = enabled && engineRunning && hasEnteredWorld && !inWorld && !modalOpen;
+    const showImeBtn = enabled && engineRunning && textInputActive && !modalOpen;
     if (!showOverlay && !overlay.hidden) {
       releaseAllInputs();
     }
@@ -498,8 +703,16 @@
       closeBtn.classList.remove('is-active');
       setAction('key.pause', false);
     }
+    if (!showImeBtn) {
+      imeBtnPointerId = null;
+      imeBtn.classList.remove('is-active');
+      if (document.activeElement === imeInput) {
+        blurImeInput(false);
+      }
+    }
     overlay.hidden = !showOverlay;
     closeBtn.hidden = !showCloseBtn;
+    imeBtn.hidden = !showImeBtn;
   }
 
   function injectOptionsToggle() {
@@ -533,6 +746,7 @@
     engineRunning = true;
     inWorld = false;
     hasEnteredWorld = false;
+    textInputActive = false;
     syncVisibility();
   });
 
@@ -540,6 +754,16 @@
     inWorld = Boolean(ev?.detail?.inWorld);
     if (inWorld) hasEnteredWorld = true;
     syncVisibility();
+  });
+
+  window.addEventListener('clouds:textinput', (ev) => {
+    textInputActive = Boolean(ev?.detail?.active);
+    syncVisibility();
+    if (textInputActive && isEnabled()) {
+      focusImeInput(!inWorld ? 'send' : 'done');
+    } else {
+      blurImeInput(true);
+    }
   });
 
   ['onboarding-modal', 'options-modal', 'error-modal', 'quit-modal'].forEach((id) => {

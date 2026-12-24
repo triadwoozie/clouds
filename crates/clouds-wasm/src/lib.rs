@@ -314,6 +314,18 @@ pub fn clouds_set_touch_action(mapping: String, down: bool) {
     horizon_client::web_options::push_web_touch_action(mapping, down);
 }
 
+/// Queue committed text from the mobile virtual keyboard bridge.
+#[wasm_bindgen]
+pub fn clouds_text_input(text: String) {
+    horizon_client::web_options::push_web_text_commit(text);
+}
+
+/// Queue a control key (`Backspace`, `Enter`, `Escape`) from the mobile virtual keyboard bridge.
+#[wasm_bindgen]
+pub fn clouds_text_key(key: String) {
+    horizon_client::web_options::push_web_text_key(key);
+}
+
 /// Request an immediate world save + flush on the next engine frame.
 #[wasm_bindgen]
 pub fn clouds_request_save() {

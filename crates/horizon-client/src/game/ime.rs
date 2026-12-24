@@ -52,6 +52,7 @@ impl Game<'_> {
         {
             window.set_ime_allowed(want);
             self.ime_allowed = want;
+            horizon_client::web_options::notify_web_text_input(want);
             // The field lost the focus (or a new one took it): the composition
             // and the candidate window's place belong to the old one.
             self.ime_area = None;
@@ -156,6 +157,92 @@ impl Game<'_> {
                     self.recipe_text(Some(&text), false)
                 }
                 Screen::Inventory => self.station_text(Some(&text), false),
+                _ => {}
+            }
+        }
+    }
+
+    /// Drain committed text and control keys queued from the mobile virtual keyboard bridge.
+    pub(super) fn drain_web_text_events(&mut self) {
+        use horizon_client::web_options::WebTextEvent;
+        use winit::keyboard::KeyCode;
+
+        let events = horizon_client::web_options::take_web_text_events();
+        if events.is_empty() {
+            return;
+        }
+        for ev in events {
+            match ev {
+                WebTextEvent::Commit(text) => self.ime_commit(&text),
+                WebTextEvent::Key(name) => {
+                    let key = match name.as_str() {
+                        "Backspace" => KeyCode::Backspace,
+                        "Enter" => KeyCode::Enter,
+                        "Escape" => KeyCode::Escape,
+                        _ => continue,
+                    };
+                    self.handle_web_text_key(key);
+                }
+            }
+        }
+    }
+
+    fn handle_web_text_key(&mut self, key: winit::keyboard::KeyCode) {
+        use winit::keyboard::KeyCode;
+        if self.dialog_open() {
+            let _ = self.dialog_key(key, None, None);
+            return;
+        }
+        if self.screen == Screen::Chat && self.title.is_none() {
+            self.chat_key_code(key, None);
+            return;
+        }
+        if self.sign_edit.is_some() {
+            self.sign_input(Some(key), None);
+            return;
+        }
+        if self.book.is_some() {
+            self.book_input(Some(key), None);
+            return;
+        }
+        if key == KeyCode::Escape {
+            let _ = self.key_pressed(KeyCode::Escape, KeyCode::Escape);
+            return;
+        }
+        if self.title_input_active() {
+            if key == KeyCode::Backspace
+                && let Some(t) = self.title.as_mut()
+            {
+                if t.has_caret_field() {
+                    t.field_key(KeyCode::Backspace, false, false);
+                } else {
+                    self.title_edit(None, true);
+                }
+            }
+            return;
+        }
+        if key == KeyCode::Backspace {
+            match self.screen {
+                Screen::Creative if self.creative_screen.tab().search && !self.mod_browser_typing() => {
+                    let before = self.creative_screen.search.value.clone();
+                    if self.creative_screen.search.key(KeyCode::Backspace, false, false)
+                        && self.creative_screen.search.value != before
+                    {
+                        self.creative_screen.scroll = 0.0;
+                    }
+                }
+                Screen::Inventory | Screen::Creative if self.mod_browser_typing() => {
+                    self.mod_browser_text(None, true);
+                }
+                Screen::Inventory if self.recipe_search_focused() => {
+                    self.recipe_text(None, true);
+                }
+                Screen::Inventory if self.station_typing() => {
+                    self.station_text(None, true);
+                }
+                Screen::Options => {
+                    let _ = self.options_key(KeyCode::Backspace, None);
+                }
                 _ => {}
             }
         }

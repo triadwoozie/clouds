@@ -11278,6 +11278,7 @@ impl Game<'_> {
                     let updated = Instant::now();
                     self.track_toggle_screens();
                     self.drain_web_touch_actions();
+                    self.drain_web_text_events();
                     self.sync_web_keybinds();
                     self.heal_hold_latches();
                     // For the hooks above the engine (the "I'm playing" ping): said when it changes.

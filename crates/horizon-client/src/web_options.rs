@@ -15,6 +15,36 @@ static TOUCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
 static WEB_TOUCH_ACTIONS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 
+pub enum WebTextEvent {
+    Commit(String),
+    Key(String),
+}
+
+static WEB_TEXT_EVENTS: std::sync::Mutex<Vec<WebTextEvent>> = std::sync::Mutex::new(Vec::new());
+
+pub fn push_web_text_commit(text: String) {
+    if !text.is_empty()
+        && let Ok(mut queue) = WEB_TEXT_EVENTS.lock()
+    {
+        queue.push(WebTextEvent::Commit(text));
+    }
+}
+
+pub fn push_web_text_key(key: String) {
+    if !key.is_empty()
+        && let Ok(mut queue) = WEB_TEXT_EVENTS.lock()
+    {
+        queue.push(WebTextEvent::Key(key));
+    }
+}
+
+pub fn take_web_text_events() -> Vec<WebTextEvent> {
+    WEB_TEXT_EVENTS
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
+}
+
 pub fn push_web_touch_action(mapping: String, down: bool) {
     if let Ok(mut queue) = WEB_TOUCH_ACTIONS.lock() {
         queue.push((mapping, down));
@@ -206,3 +236,16 @@ pub fn notify_web_keybinds(json: &str) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn notify_web_keybinds(_json: &str) {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn notify_web_text_input(active: bool) {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = setTextInputActive)]
+        fn clouds_set_text_input_active(active: bool);
+    }
+    clouds_set_text_input_active(active);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn notify_web_text_input(_active: bool) {}
