@@ -1282,6 +1282,11 @@ impl Loading {
                 self.menu.win = None;
             }
         } else if self.menu.options_open {
+            if horizon_client::web_options::take_web_resource_packs_refresh() {
+                let infos = packs::pack_infos(&self.vanilla_root, &[]);
+                self.menu.options.update_pack_infos(infos);
+                self.menu.options.pack_configs = packs::pack_configs(&self.vanilla_root);
+            }
             let output = self
                 .renderer
                 .as_ref()

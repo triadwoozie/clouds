@@ -493,6 +493,12 @@ pub fn clouds_ws_on_close(id: u32, reason: String) {
     horizon_client::ws_net::push_ws_close(id, reason);
 }
 
+/// Request that the game refresh its Resource Packs list from the VFS `resourcepacks/` folder.
+#[wasm_bindgen]
+pub fn clouds_refresh_resource_packs() {
+    horizon_client::web_options::request_web_resource_packs_refresh();
+}
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = wsConnect)]

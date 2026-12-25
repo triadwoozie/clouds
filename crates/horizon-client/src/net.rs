@@ -319,7 +319,8 @@ impl Session {
             );
             (None, Some(Arc::new(Mutex::new(driver))))
         } else {
-            let thread = std::thread::Builder::new()
+            let send_err = send.clone();
+            let thread = match std::thread::Builder::new()
                 .name("horizon-net".into())
                 .spawn(move || {
                     horizon_threads::favour_current();
@@ -352,8 +353,22 @@ impl Session {
                         key: why.key,
                         from_server,
                     });
-                })
-                .ok();
+                }) {
+                Ok(handle) => Some(handle),
+                Err(err) => {
+                    let reason = if cfg!(target_arch = "wasm32") {
+                        "Browsers cannot open raw TCP connections. Use a wss:// or ws:// WebSocket proxy URL.".to_owned()
+                    } else {
+                        format!("Could not start network thread: {err}")
+                    };
+                    let _ = send_err.send(Event::Disconnected {
+                        reason,
+                        key: None,
+                        from_server: false,
+                    });
+                    None
+                }
+            };
             (thread, None)
         };
         let debug = std::env::var_os("HORIZON_NET_DEBUG").is_some();

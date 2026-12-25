@@ -253,6 +253,81 @@ fn favicon_bytes(json: &serde_json::Value) -> Option<Vec<u8>> {
         .replace('\n', "");
     crate::skins::base64_decode(&base64)
 }
+fn ping_from_json(
+    json: serde_json::Value,
+    ms: u128,
+    address: &str,
+    saved: Option<&str>,
+    icons: &Icons,
+    file: &Path,
+) -> Ping {
+    let motd = crate::component::to_text(&json["description"], &mut |s| Text::literal(s));
+    let players = json["players"].as_object().map(|p| {
+        (
+            p.get("online").and_then(|n| n.as_i64()).unwrap_or(0),
+            p.get("max").and_then(|n| n.as_i64()).unwrap_or(0),
+        )
+    });
+    let player_list = players
+        .map(|(online, _)| player_list(&json["players"], online))
+        .unwrap_or_default();
+    let version = json["version"]["name"].as_str().unwrap_or("?").to_owned();
+    let protocol = json["version"]["protocol"].as_i64().unwrap_or(0);
+    let version_text = if json["version"].is_object() {
+        Text::literal(version.clone())
+    } else {
+        Text::translate("multiplayer.status.old", &[])
+    };
+    if let Some(png) = favicon_bytes(&json) {
+        let encoded = crate::lan::base64(&png);
+        let pixels = icon_pixels(&png);
+        match &pixels {
+            Some(p) => icons.lock().unwrap().insert(address.to_owned(), p.clone()),
+            None => icons.lock().unwrap().remove(address),
+        };
+        let icon = valid_icon(&png).then_some(encoded);
+        if icon.as_deref() != saved {
+            save_icon(file, address, icon);
+        }
+    }
+    let joinable = protocol == i64::from(horizon_protocol::PROTOCOL_VERSION)
+        || (crate::net::older_servers_enabled()
+            && i32::try_from(protocol)
+                .ok()
+                .and_then(horizon_protocol::adapter::ServerVersion::from_protocol)
+                .is_some());
+    if joinable {
+        Ping::Ok {
+            motd,
+            players,
+            player_list,
+            ms,
+            version,
+        }
+    } else {
+        Ping::Incompatible {
+            motd,
+            players,
+            player_list,
+            version: version_text,
+        }
+    }
+}
+
+fn poll_ws_pings_into(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path) {
+    for (address, outcome) in crate::ws_net::poll_ws_pings() {
+        let saved = servers
+            .iter()
+            .find(|s| s.ip == address)
+            .and_then(|s| s.icon.as_deref());
+        let ping = match outcome {
+            Ok((json, ms)) => ping_from_json(json, ms, &address, saved, icons, file),
+            Err(err) => Ping::Failed(err),
+        };
+        pings.lock().unwrap().insert(address, ping);
+    }
+}
+
 fn ping_all(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path) {
     for s in servers {
         let address = s.ip.clone();
@@ -265,78 +340,29 @@ fn ping_all(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path) 
         {
             icons.lock().unwrap().insert(address.clone(), pixels);
         }
-        let (pings, icons, file) = (pings.clone(), icons.clone(), file.to_owned());
-        let _ = std::thread::Builder::new()
+        if servers::is_ws_address(&address) {
+            crate::ws_net::start_ws_ping(&address);
+            continue;
+        }
+        if cfg!(target_arch = "wasm32") {
+            pings.lock().unwrap().insert(
+                address,
+                Ping::Failed("Browser requires wss:// or ws:// proxy URL".to_owned()),
+            );
+            continue;
+        }
+        let (pings_slot, icons, file) = (pings.clone(), icons.clone(), file.to_owned());
+        let ping_addr = address.clone();
+        if std::thread::Builder::new()
             .name("horizon-ping".into())
             .spawn(move || {
-                let result = match crate::net::ping(&address, Duration::from_secs(5)) {
+                let result = match crate::net::ping(&ping_addr, Duration::from_secs(5)) {
                     Ok((json, ms)) => {
-                        let motd = crate::component::to_text(&json["description"], &mut |s| {
-                            Text::literal(s)
-                        });
-                        let players = json["players"].as_object().map(|p| {
-                            (
-                                p.get("online").and_then(|n| n.as_i64()).unwrap_or(0),
-                                p.get("max").and_then(|n| n.as_i64()).unwrap_or(0),
-                            )
-                        });
-                        let player_list = players
-                            .map(|(online, _)| player_list(&json["players"], online))
-                            .unwrap_or_default();
-                        let version = json["version"]["name"].as_str().unwrap_or("?").to_owned();
-                        // ServerStatus.version absent: `multiplayer.status.old`
-                        // and protocol 0.
-                        let protocol = json["version"]["protocol"].as_i64().unwrap_or(0);
-                        let version_text = if json["version"].is_object() {
-                            Text::literal(version.clone())
-                        } else {
-                            Text::translate("multiplayer.status.old", &[])
-                        };
-                        // A new favicon replaces the saved one (an invalid one
-                        // clears it) and servers.dat is saved again.
-                        if let Some(png) = favicon_bytes(&json) {
-                            let encoded = crate::lan::base64(&png);
-                            let pixels = icon_pixels(&png);
-                            match &pixels {
-                                Some(p) => icons.lock().unwrap().insert(address.clone(), p.clone()),
-                                None => icons.lock().unwrap().remove(&address),
-                            };
-                            // ServerData.validateIcon: up to 1024x1024 is kept,
-                            // though only a 64x64 icon is drawn.
-                            let icon = valid_icon(&png).then_some(encoded);
-                            if icon != saved {
-                                save_icon(&file, &address, icon);
-                            }
-                        }
-                        // OnlineServerEntry: SUCCESSFUL only for this game's protocol.
-                        let joinable = protocol == i64::from(horizon_protocol::PROTOCOL_VERSION)
-                            || (crate::net::older_servers_enabled()
-                                && i32::try_from(protocol)
-                                    .ok()
-                                    .and_then(
-                                        horizon_protocol::adapter::ServerVersion::from_protocol,
-                                    )
-                                    .is_some());
-                        if joinable {
-                            Ping::Ok {
-                                motd,
-                                players,
-                                player_list,
-                                ms,
-                                version,
-                            }
-                        } else {
-                            Ping::Incompatible {
-                                motd,
-                                players,
-                                player_list,
-                                version: version_text,
-                            }
-                        }
+                        ping_from_json(json, ms, &ping_addr, saved.as_deref(), &icons, &file)
                     }
                     // ClientStatusPacketListener.onDisconnect without a
                     // status: pingLegacyServer.
-                    Err(e) => match crate::net::ping_legacy(&address, Duration::from_secs(5)) {
+                    Err(e) => match crate::net::ping_legacy(&ping_addr, Duration::from_secs(5)) {
                         Ok(legacy) => Ping::Incompatible {
                             motd: Text::literal(legacy.motd),
                             players: Some((
@@ -349,8 +375,15 @@ fn ping_all(servers: &[ServerEntry], pings: &Pings, icons: &Icons, file: &Path) 
                         Err(_) => Ping::Failed(e),
                     },
                 };
-                pings.lock().unwrap().insert(address, result);
-            });
+                pings_slot.lock().unwrap().insert(ping_addr, result);
+            })
+            .is_err()
+        {
+            pings
+                .lock()
+                .unwrap()
+                .insert(address, Ping::Failed("Could not start ping".to_owned()));
+        }
     }
 }
 /// Save the list after a move or delete, keeping the icons pings stored in
@@ -991,6 +1024,7 @@ impl Screen {
                 scroll,
                 ..
             } => {
+                poll_ws_pings_into(servers, pings, icons, &servers_file(Path::new("")));
                 let (w, h) = (w.ceil(), h.ceil());
                 let title = crate::lang::get_or("multiplayer.title", "Play Multiplayer");
                 // The header's StringWidget, centred in its 33 pixels.
@@ -1297,6 +1331,14 @@ impl Screen {
                     (94.0, 106.0),
                     *focus == 1,
                 );
+                if cfg!(target_arch = "wasm32") {
+                    centered(
+                        batch,
+                        "Browser play requires a wss:// or ws:// WebSocket proxy URL (e.g. tools/ws_tcp_proxy.mjs)",
+                        132.0,
+                        0xFFA0_A0A0,
+                    );
+                }
             }
             Self::Direct { address } => {
                 // DirectJoinServerScreen: the title at 20, the label at 100
@@ -1319,6 +1361,14 @@ impl Screen {
                     (100.0, 116.0),
                     true,
                 );
+                if cfg!(target_arch = "wasm32") {
+                    centered(
+                        batch,
+                        "Browser play requires a wss:// or ws:// WebSocket proxy URL (e.g. tools/ws_tcp_proxy.mjs)",
+                        144.0,
+                        0xFFA0_A0A0,
+                    );
+                }
             }
             Self::ConfirmDelete { name, lines, .. } => {
                 // ConfirmScreen: the title, then the message wrapped to

@@ -11,6 +11,7 @@ static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPTIONS_DIRTY: AtomicBool = AtomicBool::new(false);
 static WEB_SKIN_DIRTY: AtomicBool = AtomicBool::new(false);
 static RELOAD_OPTIONS_TXT: AtomicBool = AtomicBool::new(false);
+static RESOURCE_PACKS_DIRTY: AtomicBool = AtomicBool::new(false);
 static TOUCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static WEB_MOUSE_DELTA: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((0.0, 0.0));
 static WEB_TOUCH_ACTIONS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
@@ -72,6 +73,14 @@ pub fn request_web_pause() {
 
 pub fn take_web_pause_request() -> bool {
     PAUSE_REQUESTED.swap(false, Ordering::Relaxed)
+}
+
+pub fn request_web_resource_packs_refresh() {
+    RESOURCE_PACKS_DIRTY.store(true, Ordering::Relaxed);
+}
+
+pub fn take_web_resource_packs_refresh() -> bool {
+    RESOURCE_PACKS_DIRTY.swap(false, Ordering::Relaxed)
 }
 
 #[cfg(target_arch = "wasm32")]

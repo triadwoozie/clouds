@@ -685,6 +685,7 @@ pub(super) struct PackReload {
     pub(super) progress: super::Progress,
     kind: ReloadKind,
     handle: Option<std::thread::JoinHandle<StageResult>>,
+    immediate: Option<StageResult>,
     /// When the overlay went up. `LoadingOverlay.fadeInStart`, set on the
     /// first frame it draws.
     started: Instant,
@@ -712,16 +713,32 @@ impl PackReload {
     ) -> std::io::Result<Self> {
         let progress = super::Progress::with(&RELOAD_LINES);
         let worker = progress.clone();
-        let handle = std::thread::Builder::new()
-            .name("pack-reload".into())
-            .spawn(move || stage(&worker))?;
-        Ok(Self {
-            progress,
-            kind,
-            handle: Some(handle),
-            started: Instant::now(),
-            hold,
-        })
+        #[cfg(target_arch = "wasm32")]
+        {
+            let result = stage(&worker);
+            return Ok(Self {
+                progress,
+                kind,
+                handle: None,
+                immediate: Some(result),
+                started: Instant::now(),
+                hold: Duration::ZERO,
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let handle = std::thread::Builder::new()
+                .name("pack-reload".into())
+                .spawn(move || stage(&worker))?;
+            Ok(Self {
+                progress,
+                kind,
+                handle: Some(handle),
+                immediate: None,
+                started: Instant::now(),
+                hold,
+            })
+        }
     }
     pub(super) fn kind(&self) -> ReloadKind {
         self.kind
@@ -729,7 +746,13 @@ impl PackReload {
     /// The staged pack once the worker is done and the overlay has had its
     /// second (taken once); none while either is outstanding.
     fn finished(&mut self) -> Option<(ReloadKind, StageResult)> {
-        if self.started.elapsed() < self.hold || !self.handle.as_ref()?.is_finished() {
+        if self.started.elapsed() < self.hold {
+            return None;
+        }
+        if let Some(staged) = self.immediate.take() {
+            return Some((self.kind, staged));
+        }
+        if !self.handle.as_ref()?.is_finished() {
             return None;
         }
         let staged = self

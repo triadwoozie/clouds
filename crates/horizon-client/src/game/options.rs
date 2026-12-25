@@ -144,11 +144,13 @@ impl Game<'_> {
             self.pack_folder = None;
             return;
         }
+        let forced = horizon_client::web_options::take_web_resource_packs_refresh();
         let now = std::time::Instant::now();
-        if self
-            .pack_folder
-            .as_ref()
-            .is_some_and(|(at, _)| now.duration_since(*at).as_secs_f32() < 1.0)
+        if !forced
+            && self
+                .pack_folder
+                .as_ref()
+                .is_some_and(|(at, _)| now.duration_since(*at).as_secs_f32() < 1.0)
         {
             return;
         }
@@ -166,10 +168,11 @@ impl Game<'_> {
                     )
                 })
                 .collect();
-        let changed = self
-            .pack_folder
-            .as_ref()
-            .is_some_and(|(_, seen)| *seen != signature);
+        let changed = forced
+            || self
+                .pack_folder
+                .as_ref()
+                .is_some_and(|(_, seen)| *seen != signature);
         self.pack_folder = Some((now, signature));
         if changed {
             let infos = super::packs::pack_infos(&self.vanilla_root(), &self.server_packs.active);

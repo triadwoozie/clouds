@@ -12,7 +12,7 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{ConnReader, ConnWriter, Connection, Counters, RawTransport},
     crypto::{generate_secret, offline_uuid},
-    packets::{Empty, configuration as cfg, handshake, login, play},
+    packets::{Empty, configuration as cfg, handshake, login, play, status},
     registry::Dynamic,
     rsa::RsaPublicKey,
     servers::parse_ws_url,
@@ -27,7 +27,10 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::Sender,
     },
+    time::{Duration, Instant},
 };
+
+const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 
 struct WsSocketState {
     open: bool,
@@ -202,9 +205,11 @@ enum DriverState {
         state: Arc<Mutex<WsSocketState>>,
         host: String,
         port: u16,
+        started_at: Instant,
     },
     Login {
         conn: Connection,
+        started_at: Instant,
     },
     Configure {
         reader: ConnReader,
@@ -262,6 +267,7 @@ impl WsSessionDriver {
                 state: sock_state,
                 host,
                 port,
+                started_at: Instant::now(),
             }
         } else {
             let reason = Reason::keyed_arg("horizon.multiplayer.invalid_address", &lang, address);
@@ -314,6 +320,7 @@ impl WsSessionDriver {
                     state,
                     host,
                     port,
+                    started_at,
                 } => {
                     let (open, closed, err) = {
                         let s = state.lock().unwrap();
@@ -332,11 +339,21 @@ impl WsSessionDriver {
                         return;
                     }
                     if !open {
+                        if started_at.elapsed() >= WS_CONNECT_TIMEOUT {
+                            js_ws::ws_close(id);
+                            WS_SOCKETS.lock().unwrap().remove(&id);
+                            self.fail(
+                                Reason::plain("Connection timed out after 8s (server or proxy unreachable)"),
+                                false,
+                            );
+                            return;
+                        }
                         self.state = DriverState::Connecting {
                             id,
                             state,
                             host,
                             port,
+                            started_at,
                         };
                         return;
                     }
@@ -377,13 +394,26 @@ impl WsSessionDriver {
                         self.fail(err, false);
                         return;
                     }
-                    self.state = DriverState::Login { conn };
+                    self.state = DriverState::Login {
+                        conn,
+                        started_at: Instant::now(),
+                    };
                 }
-                DriverState::Login { mut conn } => {
+                DriverState::Login {
+                    mut conn,
+                    started_at,
+                } => {
                     let pkt = match conn.reader.try_recv() {
                         Ok(Some(pkt)) => pkt,
                         Ok(None) => {
-                            self.state = DriverState::Login { conn };
+                            if started_at.elapsed() >= WS_CONNECT_TIMEOUT {
+                                self.fail(
+                                    Reason::plain("Login timed out after 8s"),
+                                    false,
+                                );
+                                return;
+                            }
+                            self.state = DriverState::Login { conn, started_at };
                             return;
                         }
                         Err(e) => {
@@ -404,7 +434,7 @@ impl WsSessionDriver {
                     match decoded {
                         login::Clientbound::Compression(p) => {
                             conn.set_compression(p.threshold);
-                            self.state = DriverState::Login { conn };
+                            self.state = DriverState::Login { conn, started_at };
                         }
                         login::Clientbound::Disconnect(p) => {
                             self.fail(Reason::component(&p.reason_json, &self.lang), true);
@@ -465,7 +495,7 @@ impl WsSessionDriver {
                                 return;
                             }
                             conn.enable_encryption(&secret);
-                            self.state = DriverState::Login { conn };
+                            self.state = DriverState::Login { conn, started_at };
                         }
                         login::Clientbound::CustomQuery(q) => {
                             if let Err(e) = conn.send(
@@ -479,7 +509,7 @@ impl WsSessionDriver {
                                 self.fail(Reason::plain(msg), false);
                                 return;
                             }
-                            self.state = DriverState::Login { conn };
+                            self.state = DriverState::Login { conn, started_at };
                         }
                         login::Clientbound::CookieRequest(q) => {
                             let payload = self.cookies.lock().unwrap().get(&q.key).cloned();
@@ -494,7 +524,7 @@ impl WsSessionDriver {
                                 self.fail(Reason::plain(msg), false);
                                 return;
                             }
-                            self.state = DriverState::Login { conn };
+                            self.state = DriverState::Login { conn, started_at };
                         }
                         login::Clientbound::LoginFinished(p) => {
                             let _ = self
@@ -533,7 +563,7 @@ impl WsSessionDriver {
                             };
                         }
                         login::Clientbound::Unknown(..) => {
-                            self.state = DriverState::Login { conn };
+                            self.state = DriverState::Login { conn, started_at };
                         }
                     }
                 }
@@ -857,4 +887,204 @@ impl WsSessionDriver {
             }
         }
     }
+}
+
+enum PingPhase {
+    Connecting {
+        id: u32,
+        state: Arc<Mutex<WsSocketState>>,
+        host: String,
+        port: u16,
+    },
+    WaitStatus {
+        conn: Connection,
+    },
+    WaitPong {
+        conn: Connection,
+        json: serde_json::Value,
+        ping_sent_at: Instant,
+    },
+}
+
+struct WsPingTask {
+    address: String,
+    started_at: Instant,
+    phase: PingPhase,
+}
+
+static WS_PINGS: LazyLock<Mutex<Vec<WsPingTask>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Start a non-blocking WebSocket server list ping for `address` (`ws://` or `wss://`).
+pub fn start_ws_ping(address: &str) {
+    let Some((host, port)) = parse_ws_url(address) else {
+        return;
+    };
+    let id = NEXT_WS_ID.fetch_add(1, Ordering::Relaxed);
+    let sock_state = Arc::new(Mutex::new(WsSocketState::new()));
+    WS_SOCKETS.lock().unwrap().insert(id, sock_state.clone());
+    js_ws::ws_connect(id, address.trim());
+    let mut pings = WS_PINGS.lock().unwrap();
+    pings.retain(|t| t.address != address);
+    pings.push(WsPingTask {
+        address: address.to_owned(),
+        started_at: Instant::now(),
+        phase: PingPhase::Connecting {
+            id,
+            state: sock_state,
+            host,
+            port,
+        },
+    });
+}
+
+/// Poll active WebSocket status pings and return any finished `(address, Result<(json, ms), error>)`.
+pub fn poll_ws_pings() -> Vec<(String, Result<(serde_json::Value, u128), String>)> {
+    let mut tasks = std::mem::take(&mut *WS_PINGS.lock().unwrap());
+    let mut remaining = Vec::with_capacity(tasks.len());
+    let mut finished = Vec::new();
+
+    for mut task in tasks.drain(..) {
+        if task.started_at.elapsed() >= WS_CONNECT_TIMEOUT {
+            match task.phase {
+                PingPhase::Connecting { id, .. } => {
+                    js_ws::ws_close(id);
+                    WS_SOCKETS.lock().unwrap().remove(&id);
+                }
+                PingPhase::WaitStatus { conn } | PingPhase::WaitPong { conn, .. } => {
+                    conn.writer.shutdown();
+                }
+            }
+            finished.push((task.address, Err("Timed out after 8s".to_owned())));
+            continue;
+        }
+
+        let next_phase = match task.phase {
+            PingPhase::Connecting {
+                id,
+                state,
+                host,
+                port,
+            } => {
+                let (open, closed, err) = {
+                    let s = state.lock().unwrap();
+                    (s.open, s.closed, s.error.clone())
+                };
+                if let Some(msg) = err
+                    && closed
+                {
+                    WS_SOCKETS.lock().unwrap().remove(&id);
+                    finished.push((task.address, Err(msg)));
+                    continue;
+                }
+                if closed {
+                    WS_SOCKETS.lock().unwrap().remove(&id);
+                    finished.push((task.address, Err("Connection closed".to_owned())));
+                    continue;
+                }
+                if !open {
+                    PingPhase::Connecting {
+                        id,
+                        state,
+                        host,
+                        port,
+                    }
+                } else {
+                    let mut conn =
+                        Connection::from_transport(Box::new(WsTransport { id, state }));
+                    let send_res = conn
+                        .send(
+                            &handshake::Serverbound::Intention(handshake::Intention {
+                                protocol: PROTOCOL_VERSION,
+                                host,
+                                port,
+                                intent: handshake::STATUS,
+                            })
+                            .encode(),
+                        )
+                        .and_then(|_| conn.send(&status::Serverbound::StatusRequest(Empty).encode()));
+                    if let Err(e) = send_res {
+                        conn.writer.shutdown();
+                        finished.push((task.address, Err(e.to_string())));
+                        continue;
+                    }
+                    PingPhase::WaitStatus { conn }
+                }
+            }
+            PingPhase::WaitStatus { mut conn } => match conn.reader.try_recv() {
+                Ok(Some((id, payload))) => {
+                    match status::Clientbound::decode(id, &payload) {
+                        Ok(status::Clientbound::StatusResponse(s)) => {
+                            match serde_json::from_str::<serde_json::Value>(&s.json) {
+                                Ok(json) => {
+                                    let ping_sent_at = Instant::now();
+                                    if let Err(e) = conn.send(
+                                        &status::Serverbound::PingRequest(status::Ping { time: 1 })
+                                            .encode(),
+                                    ) {
+                                        conn.writer.shutdown();
+                                        finished.push((task.address, Err(e.to_string())));
+                                        continue;
+                                    }
+                                    PingPhase::WaitPong {
+                                        conn,
+                                        json,
+                                        ping_sent_at,
+                                    }
+                                }
+                                Err(e) => {
+                                    conn.writer.shutdown();
+                                    finished.push((task.address, Err(e.to_string())));
+                                    continue;
+                                }
+                            }
+                        }
+                        Ok(_) => {
+                            conn.writer.shutdown();
+                            finished.push((task.address, Err("Unexpected status reply".to_owned())));
+                            continue;
+                        }
+                        Err(e) => {
+                            conn.writer.shutdown();
+                            finished.push((task.address, Err(e.to_string())));
+                            continue;
+                        }
+                    }
+                }
+                Ok(None) => PingPhase::WaitStatus { conn },
+                Err(e) => {
+                    conn.writer.shutdown();
+                    finished.push((task.address, Err(e.to_string())));
+                    continue;
+                }
+            },
+            PingPhase::WaitPong {
+                mut conn,
+                json,
+                ping_sent_at,
+            } => match conn.reader.try_recv() {
+                Ok(Some(_)) => {
+                    let ms = ping_sent_at.elapsed().as_millis();
+                    conn.writer.shutdown();
+                    finished.push((task.address, Ok((json, ms))));
+                    continue;
+                }
+                Ok(None) => PingPhase::WaitPong {
+                    conn,
+                    json,
+                    ping_sent_at,
+                },
+                Err(e) => {
+                    conn.writer.shutdown();
+                    finished.push((task.address, Err(e.to_string())));
+                    continue;
+                }
+            },
+        };
+
+        task.phase = next_phase;
+        remaining.push(task);
+    }
+
+    WS_PINGS.lock().unwrap().extend(remaining);
+    finished
 }

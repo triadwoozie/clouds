@@ -3369,6 +3369,9 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
 
     await vfs.writeFile(targetPath, bytes);
     window.CloudsWeb?.writeRustVfs?.(targetPath, bytes);
+    if (kind === 'resourcepack') {
+      window.CloudsWeb?.refreshResourcePacks?.();
+    }
 
     if (els.optionsModal && !els.optionsModal.hidden) {
       refreshStorageInfo().catch(() => {});
@@ -4407,7 +4410,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_set_touch_active, clouds_set_touch_action, clouds_text_input, clouds_text_key, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options, clouds_ws_on_open, clouds_ws_on_message, clouds_ws_on_error, clouds_ws_on_close } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_set_touch_active, clouds_set_touch_action, clouds_text_input, clouds_text_key, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options, clouds_ws_on_open, clouds_ws_on_message, clouds_ws_on_error, clouds_ws_on_close, clouds_refresh_resource_packs } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -4417,8 +4420,22 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
   let syncIntervalId = null;
   const wsSockets = new Map();
 
+  window.CloudsWeb.refreshResourcePacks = () => {
+    if (wasmLoaded) {
+      clouds_refresh_resource_packs();
+    }
+  };
+
   window.CloudsWeb.wsConnect = (id, url) => {
     try {
+      if (window.location.protocol === 'https:' && /^ws:\/\//i.test(url)) {
+        const msg = 'Blocked by browser mixed-content policy: use wss:// on HTTPS pages (or serve Clouds over http://localhost).';
+        if (wasmLoaded) {
+          clouds_ws_on_error(id, msg);
+          clouds_ws_on_close(id, msg);
+        }
+        return;
+      }
       const ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
       wsSockets.set(id, ws);
@@ -4436,7 +4453,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
         }
       };
       ws.onerror = () => {
-        if (wasmLoaded) clouds_ws_on_error(id, `WebSocket error connecting to ${url}`);
+        if (wasmLoaded) clouds_ws_on_error(id, `Cannot reach WebSocket server at ${url} (check URL, TLS cert, or proxy)`);
       };
       ws.onclose = (event) => {
         wsSockets.delete(id);
@@ -4445,8 +4462,9 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       };
     } catch (err) {
       if (wasmLoaded) {
-        clouds_ws_on_error(id, err?.message || String(err));
-        clouds_ws_on_close(id, '');
+        const msg = err?.message || String(err);
+        clouds_ws_on_error(id, msg);
+        clouds_ws_on_close(id, msg);
       }
     }
   };
