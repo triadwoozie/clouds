@@ -961,6 +961,53 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
   }
 }
 
+.pack-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(15, 18, 24, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.pack-drop-overlay[hidden] {
+  display: none;
+}
+
+.pack-drop-card {
+  pointer-events: none;
+  max-width: 420px;
+  width: 100%;
+  padding: var(--space-6) var(--space-6);
+  background: var(--color-bg-elevated);
+  border: 2px dashed var(--color-accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow-high);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pack-drop-card__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pack-drop-card__subtitle {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
 </style>
   <!-- Fast client-side zip/unzip for resources.zip & world exports (local offline) -->
   <script src="./fflate.js"></script>
@@ -1184,6 +1231,15 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
           </div>
 
           <div class="row-between" style="margin-top: var(--space-2);">
+            <div>
+              <div style="font-weight: 500;">Resource Packs &amp; Datapacks</div>
+              <div class="modal-subtitle" style="margin: 2px 0 0; font-size: var(--text-xs);">Or drop a .zip anywhere on the game window.</div>
+            </div>
+            <button type="button" id="btn-add-pack" class="btn btn--secondary btn--sm">Add Pack (.zip)</button>
+            <input type="file" id="pack-upload-picker" accept=".zip,application/zip" multiple hidden />
+          </div>
+
+          <div class="row-between" style="margin-top: var(--space-2);">
             <span style="font-weight: 500;">Reset Settings &amp; Keybinds</span>
             <button type="button" id="btn-reset-settings" class="btn btn--secondary">Reset Defaults</button>
           </div>
@@ -1291,6 +1347,34 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
   </aside>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <div id="pack-drop-overlay" class="pack-drop-overlay" hidden aria-hidden="true">
+    <div class="pack-drop-card">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--color-accent);">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <p class="pack-drop-card__title">Drop .zip to add Resource Pack or Datapack</p>
+      <p class="pack-drop-card__subtitle">Auto-detects pack.mcmeta, assets/, and data/</p>
+    </div>
+  </div>
+
+  <div id="pack-choice-modal" class="overlay-backdrop" style="z-index: 65;" hidden role="dialog" aria-modal="true" aria-labelledby="pack-choice-title">
+    <div class="modal-card" style="max-width: 420px;">
+      <div class="modal-header">
+        <h2 id="pack-choice-title" class="modal-title" style="font-size: var(--text-lg);">Choose Pack Type</h2>
+      </div>
+      <div class="modal-body">
+        <p id="pack-choice-subtitle" class="modal-subtitle" style="margin: 0;"></p>
+        <div class="row-actions" style="justify-content: flex-end; margin-top: var(--space-3);">
+          <button type="button" id="btn-pack-choice-cancel" class="btn btn--ghost btn--sm">Cancel</button>
+          <button type="button" id="btn-pack-choice-datapack" class="btn btn--secondary btn--sm">Datapack</button>
+          <button type="button" id="btn-pack-choice-resource" class="btn btn--primary btn--sm">Resource Pack</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script>
 /* ==========================================================================
@@ -1653,6 +1737,14 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     btnPurgeAssets: document.getElementById('btn-purge-assets'),
     btnPurgeStorageAssets: document.getElementById('btn-purge-storage-assets'),
     btnPurgeStorageAll: document.getElementById('btn-purge-storage-all'),
+    btnAddPack: document.getElementById('btn-add-pack'),
+    packUploadPicker: document.getElementById('pack-upload-picker'),
+    packDropOverlay: document.getElementById('pack-drop-overlay'),
+    packChoiceModal: document.getElementById('pack-choice-modal'),
+    packChoiceSubtitle: document.getElementById('pack-choice-subtitle'),
+    btnPackChoiceResource: document.getElementById('btn-pack-choice-resource'),
+    btnPackChoiceDatapack: document.getElementById('btn-pack-choice-datapack'),
+    btnPackChoiceCancel: document.getElementById('btn-pack-choice-cancel'),
     btnFullscreen: document.getElementById('btn-fullscreen'),
   };
 
@@ -3088,6 +3180,258 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     }
   }
 
+  function inspectPackZip(bytes) {
+    if (typeof window.fflate === 'undefined') {
+      throw new Error('Zip library (fflate) unavailable');
+    }
+    let hasAssets = false;
+    let hasData = false;
+    let hasPackMcmeta = false;
+    let mcmetaRaw = null;
+    let entryCount = 0;
+
+    const unzipper = new window.fflate.Unzip();
+    unzipper.register(window.fflate.UnzipInflate);
+    unzipper.onfile = (entry) => {
+      entryCount += 1;
+      const name = String(entry.name || '').replace(/^\.?\//, '').replace(/^\/+/, '');
+      if (!name) return;
+      if (name.startsWith('assets/')) hasAssets = true;
+      if (name.startsWith('data/')) hasData = true;
+      if (name.toLowerCase() === 'pack.mcmeta') {
+        hasPackMcmeta = true;
+        const chunks = [];
+        entry.ondata = (err, data, final) => {
+          if (err) return;
+          if (data && data.length > 0) chunks.push(data);
+          if (final) {
+            const total = chunks.reduce((sum, c) => sum + c.length, 0);
+            const joined = new Uint8Array(total);
+            let offset = 0;
+            for (const c of chunks) {
+              joined.set(c, offset);
+              offset += c.length;
+            }
+            mcmetaRaw = new TextDecoder().decode(joined);
+          }
+        };
+        entry.start();
+      }
+    };
+    unzipper.push(bytes, true);
+    if (entryCount === 0) {
+      throw new Error('Empty or invalid ZIP archive');
+    }
+
+    let mcmeta = null;
+    if (mcmetaRaw) {
+      try {
+        mcmeta = JSON.parse(mcmetaRaw);
+      } catch (_) {}
+    }
+
+    let kind = null;
+    if (hasAssets && !hasData) kind = 'resourcepack';
+    else if (hasData && !hasAssets) kind = 'datapack';
+
+    return { kind, hasAssets, hasData, hasPackMcmeta, mcmeta };
+  }
+
+  function promptPackType(fileName, info) {
+    return new Promise((resolve) => {
+      if (!els.packChoiceModal) {
+        resolve(null);
+        return;
+      }
+      if (els.packChoiceSubtitle) {
+        if (info.hasAssets && info.hasData) {
+          els.packChoiceSubtitle.textContent = `“${fileName}” contains both assets/ and data/. Install as:`;
+        } else if (info.hasPackMcmeta) {
+          els.packChoiceSubtitle.textContent = `“${fileName}” has pack.mcmeta without assets/ or data/. Install as:`;
+        } else {
+          els.packChoiceSubtitle.textContent = `Could not auto-detect pack type for “${fileName}”. Install as:`;
+        }
+      }
+
+      const cleanup = (choice) => {
+        els.packChoiceModal.hidden = true;
+        els.btnPackChoiceResource?.removeEventListener('click', onResource);
+        els.btnPackChoiceDatapack?.removeEventListener('click', onDatapack);
+        els.btnPackChoiceCancel?.removeEventListener('click', onCancel);
+        window.removeEventListener('keydown', onKeyDown);
+        resolve(choice);
+      };
+      const onResource = () => cleanup('resourcepack');
+      const onDatapack = () => cleanup('datapack');
+      const onCancel = () => cleanup(null);
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cleanup(null);
+        }
+      };
+
+      els.btnPackChoiceResource?.addEventListener('click', onResource);
+      els.btnPackChoiceDatapack?.addEventListener('click', onDatapack);
+      els.btnPackChoiceCancel?.addEventListener('click', onCancel);
+      window.addEventListener('keydown', onKeyDown);
+      els.packChoiceModal.hidden = false;
+    });
+  }
+
+  async function resolveDatapackTarget(safeName) {
+    const knownWorlds = new Set();
+    if (typeof window.CloudsWeb?.listRustSaves === 'function') {
+      try {
+        for (const item of window.CloudsWeb.listRustSaves()) {
+          if (item && item.name) knownWorlds.add(item.name);
+        }
+      } catch (_) {}
+    }
+    try {
+      const saveFiles = await vfs.listFiles('saves');
+      for (const rawPath of saveFiles) {
+        const filePath = vfs._normPath(rawPath);
+        if (!filePath.startsWith('saves/')) continue;
+        const rest = filePath.slice('saves/'.length);
+        const slashIdx = rest.indexOf('/');
+        if (slashIdx > 0) knownWorlds.add(rest.slice(0, slashIdx));
+      }
+    } catch (_) {}
+
+    if (config.worldName && knownWorlds.has(config.worldName)) {
+      return {
+        path: `saves/${config.worldName}/datapacks/${safeName}`,
+        scopeLabel: `world "${config.worldName}"`,
+      };
+    }
+    if (knownWorlds.size > 0) {
+      const firstWorld = Array.from(knownWorlds)[0];
+      return {
+        path: `saves/${firstWorld}/datapacks/${safeName}`,
+        scopeLabel: `world "${firstWorld}"`,
+      };
+    }
+    return {
+      path: `new-world-datapacks/${safeName}`,
+      scopeLabel: 'new worlds',
+    };
+  }
+
+  async function installPackFile(file) {
+    if (!file || !file.name) return false;
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      showToast(`Skipped "${file.name}": only .zip packs are supported.`);
+      return false;
+    }
+
+    let bytes;
+    let info;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+      info = inspectPackZip(bytes);
+    } catch (err) {
+      showToast(`Could not read "${file.name}" as a valid .zip archive.`);
+      appendLog('warn', `Pack inspect failed for ${file.name}: ${err.message || err}`);
+      return false;
+    }
+
+    let kind = info.kind;
+    if (!kind) {
+      kind = await promptPackType(file.name, info);
+      if (!kind) return false;
+    }
+
+    const safeName = file.name.replace(/[/\\]/g, '_');
+    let targetPath;
+    let toastMsg;
+    let logMsg;
+
+    if (kind === 'resourcepack') {
+      targetPath = `resourcepacks/${safeName}`;
+      toastMsg = `Added Resource Pack: ${safeName}`;
+      logMsg = `Installed Resource Pack "${safeName}" to ${targetPath} (appears in Resource Packs menu).`;
+    } else {
+      const target = await resolveDatapackTarget(safeName);
+      targetPath = target.path;
+      toastMsg = `Added Datapack: ${safeName} (${target.scopeLabel})`;
+      logMsg = `Installed Datapack "${safeName}" to ${targetPath} (active on next world load).`;
+    }
+
+    await vfs.writeFile(targetPath, bytes);
+    window.CloudsWeb?.writeRustVfs?.(targetPath, bytes);
+
+    if (els.optionsModal && !els.optionsModal.hidden) {
+      refreshStorageInfo().catch(() => {});
+    }
+    appendLog('info', logMsg);
+    showToast(toastMsg);
+    return true;
+  }
+
+  function bindPackDropAndPicker() {
+    let packDragDepth = 0;
+
+    const hasDraggedFiles = (e) => {
+      const types = e.dataTransfer?.types;
+      return Boolean(types && Array.from(types).includes('Files'));
+    };
+
+    const showOverlay = () => {
+      if (els.packDropOverlay) els.packDropOverlay.hidden = false;
+    };
+
+    const hideOverlay = () => {
+      packDragDepth = 0;
+      if (els.packDropOverlay) els.packDropOverlay.hidden = true;
+    };
+
+    window.addEventListener('dragenter', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      packDragDepth += 1;
+      showOverlay();
+    });
+
+    window.addEventListener('dragover', (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+
+    window.addEventListener('dragleave', () => {
+      if (packDragDepth <= 0) return;
+      packDragDepth -= 1;
+      if (packDragDepth <= 0) hideOverlay();
+    });
+
+    window.addEventListener('drop', async (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      hideOverlay();
+      const files = Array.from(e.dataTransfer?.files || []);
+      for (const file of files) {
+        await installPackFile(file);
+      }
+    });
+
+    window.addEventListener('dragend', hideOverlay);
+    window.addEventListener('blur', hideOverlay);
+
+    if (els.btnAddPack && els.packUploadPicker) {
+      els.btnAddPack.addEventListener('click', () => {
+        els.packUploadPicker.click();
+      });
+      els.packUploadPicker.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        for (const file of files) {
+          await installPackFile(file);
+        }
+      });
+    }
+  }
+
   /* ------------------------------------------------------------------------
      7. Options Modal, Tabs & Launch Flow
      ------------------------------------------------------------------------ */
@@ -3651,6 +3995,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
         if (file) ingestUploadedResources(file);
       });
     }
+    bindPackDropAndPicker();
     document.getElementById('btn-manage-worlds-splash').addEventListener('click', () => openOptions('worlds'));
 
     const handlePurgeAssets = async () => {
@@ -4142,6 +4487,17 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       return data !== undefined && data !== null ? data : null;
     } catch (_) {
       return null;
+    }
+  };
+
+  window.CloudsWeb.writeRustVfs = (path, data) => {
+    if (!wasmLoaded) return false;
+    try {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+      clouds_vfs_write(path, bytes);
+      return true;
+    } catch (_) {
+      return false;
     }
   };
 
