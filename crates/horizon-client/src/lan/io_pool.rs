@@ -574,6 +574,14 @@ impl Conn {
                 });
                 Io::Memory(pipe)
             }
+            Socket::Transport(_) => {
+                let mut session = a.session;
+                a.outbox.closed();
+                session.left("Unsupported transport".to_owned());
+                session.closed();
+                worker.load.fetch_sub(1, Ordering::Relaxed);
+                return Err(());
+            }
         };
         Ok(Self {
             io,

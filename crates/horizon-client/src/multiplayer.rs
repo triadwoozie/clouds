@@ -717,7 +717,7 @@ impl Screen {
                     quarter(h) + 96.0 + 18.0,
                     200.0,
                     &crate::lang::get_or("gui.done", "Done"),
-                    servers::parse_address(address).is_some(),
+                    servers::is_valid_address(address),
                     50,
                 ),
                 b(
@@ -758,7 +758,7 @@ impl Screen {
                     quarter(h) + 96.0 + 12.0,
                     200.0,
                     &crate::lang::get_or("selectServer.select", "Join Server"),
-                    servers::parse_address(address).is_some(),
+                    servers::is_valid_address(address),
                     52,
                 ),
                 b(
@@ -1413,7 +1413,7 @@ impl Screen {
     pub fn confirm(&self) -> Outcome {
         match self {
             Self::Page(form) => form.confirm(),
-            Self::Direct { address } if servers::parse_address(address).is_some() => {
+            Self::Direct { address } if servers::is_valid_address(address) => {
                 Outcome::Connect {
                     address: direct_address(address),
                     lan: false,

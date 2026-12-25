@@ -142,10 +142,20 @@ impl Write for Pipe {
     }
 }
 
+/// Non-blocking byte transport (e.g., WebSocket on `wasm32`) plugged into [`Connection`].
+pub trait RawTransport: Send {
+    fn try_read(&mut self, out: &mut [u8]) -> std::io::Result<usize>;
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize>;
+    fn flush(&mut self) -> std::io::Result<()>;
+    fn close(&self);
+    fn clone_box(&self) -> Box<dyn RawTransport>;
+}
+
 /// What a connection runs over.
 enum Stream {
     Tcp(TcpStream),
     Memory(Pipe),
+    Transport(Box<dyn RawTransport>),
     /// Given up by [`Connection::detach`]: reads and writes fail.
     Detached,
 }
@@ -157,6 +167,7 @@ impl Stream {
         Ok(match self {
             Self::Tcp(s) => Self::Tcp(s.try_clone()?),
             Self::Memory(p) => Self::Memory(p.try_clone()),
+            Self::Transport(t) => Self::Transport(t.clone_box()),
             Self::Detached => Self::Detached,
         })
     }
@@ -167,7 +178,7 @@ impl Stream {
                 *p.timeout.lock().unwrap() = timeout;
                 Ok(())
             }
-            Self::Detached => Ok(()),
+            Self::Transport(_) | Self::Detached => Ok(()),
         }
     }
     fn shutdown(&self) {
@@ -176,6 +187,7 @@ impl Stream {
                 let _ = s.shutdown(Shutdown::Both);
             }
             Self::Memory(p) => p.shutdown(),
+            Self::Transport(t) => t.close(),
             Self::Detached => {}
         }
     }
@@ -185,6 +197,7 @@ impl Read for Stream {
         match self {
             Self::Tcp(s) => s.read(out),
             Self::Memory(p) => p.read(out),
+            Self::Transport(t) => t.try_read(out),
             Self::Detached => Err(detached()),
         }
     }
@@ -194,6 +207,7 @@ impl Write for Stream {
         match self {
             Self::Tcp(s) => s.write(data),
             Self::Memory(p) => p.write(data),
+            Self::Transport(t) => t.write(data),
             Self::Detached => Err(detached()),
         }
     }
@@ -201,6 +215,7 @@ impl Write for Stream {
         match self {
             Self::Tcp(s) => s.flush(),
             Self::Memory(p) => p.flush(),
+            Self::Transport(t) => t.flush(),
             Self::Detached => Err(detached()),
         }
     }
@@ -210,6 +225,7 @@ impl Write for Stream {
 pub enum Socket {
     Tcp(TcpStream),
     Memory(Pipe),
+    Transport(Box<dyn RawTransport>),
 }
 
 /// Packets received/sent and bytes in/out, for the debug screen.
@@ -380,6 +396,11 @@ impl Connection {
             None => Err(Error::new(format!("Unknown host {host}"))),
         }
     }
+    /// Wrap a custom [`RawTransport`] (such as a `wasm32` WebSocket stream).
+    pub fn from_transport(transport: Box<dyn RawTransport>) -> Self {
+        Self::over(Stream::Transport(transport)).expect("transport clones")
+    }
+
     pub fn from_stream(stream: TcpStream) -> Result<Self> {
         configure_stream(&stream)?;
         Self::over(Stream::Tcp(stream))
@@ -472,6 +493,7 @@ impl Connection {
         let socket = match std::mem::replace(&mut self.reader.stream, Stream::Detached) {
             Stream::Tcp(s) => Socket::Tcp(s),
             Stream::Memory(p) => Socket::Memory(p),
+            Stream::Transport(t) => Socket::Transport(t),
             Stream::Detached => unreachable!("a connection is detached once, by value"),
         };
         (socket, self.reader, self.writer)
@@ -522,6 +544,15 @@ impl ConnReader {
             }
         }
     }
+    /// Non-blocking packet read: returns `Ok(None)` when no complete packet is available yet.
+    pub fn try_recv(&mut self) -> Result<Option<(i32, Vec<u8>)>> {
+        match self.recv() {
+            Ok(packet) => Ok(Some(packet)),
+            Err(e) if e.is_timed_out() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// The next whole packet among the bytes already read, without reading
     /// more: for a detached reader, after [`Self::read_from`]. Only an older
     /// client's renumbering applies (a server's connection has no other).
@@ -764,7 +795,7 @@ mod tests {
     fn peer(c: &Connection) -> SocketAddr {
         match &c.reader.stream {
             Stream::Tcp(s) => s.peer_addr().unwrap(),
-            Stream::Memory(_) | Stream::Detached => panic!("not a socket"),
+            Stream::Memory(_) | Stream::Transport(_) | Stream::Detached => panic!("not a socket"),
         }
     }
 

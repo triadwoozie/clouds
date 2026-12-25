@@ -221,6 +221,73 @@ fn write(path: &Path, root: &NamedTag) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
+/// Whether `text` is a WebSocket server URL (`ws://` or `wss://`).
+pub fn is_ws_address(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+        || trimmed
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+}
+
+/// Parse a `ws://host[:port][/path]` or `wss://host[:port][/path]` URL into `(host, port)`
+/// for the Minecraft handshake `Intention` packet. Defaults to port 80 (`ws://`) or 443 (`wss://`).
+pub fn parse_ws_url(text: &str) -> Option<(String, u16)> {
+    let trimmed = text.trim();
+    let (default_port, rest) = if trimmed
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case("wss://"))
+    {
+        (443u16, &trimmed[6..])
+    } else if trimmed
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("ws://"))
+    {
+        (80u16, &trimmed[5..])
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, hp)| hp);
+    if host_port.is_empty() {
+        return None;
+    }
+    if let Some(rest) = host_port.strip_prefix('[') {
+        let (host, tail) = rest.rsplit_once(']')?;
+        if !host.contains(':') {
+            return None;
+        }
+        let port = match tail.strip_prefix(':') {
+            Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
+                u16::try_from(p.parse::<i32>().ok()?).ok()?
+            }
+            None if tail.is_empty() => default_port,
+            _ => return None,
+        };
+        return Some((host.to_owned(), port));
+    }
+    match host_port.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') => {
+            if host.is_empty() || port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let port = u16::try_from(port.parse::<i32>().ok()?).ok()?;
+            Some((host.to_owned(), port))
+        }
+        Some(_) => None,
+        None => Some((host_port.to_owned(), default_port)),
+    }
+}
+
+/// Whether `text` is a valid TCP or WebSocket server address.
+pub fn is_valid_address(text: &str) -> bool {
+    parse_address(text).is_some() || parse_ws_url(text).is_some()
+}
+
 /// ServerAddress.parseString: `host`, `host:port` or `[v6]:port`; default 25565.
 pub fn parse_address(text: &str) -> Option<(String, u16)> {
     let text = text.trim();

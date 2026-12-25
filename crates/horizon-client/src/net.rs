@@ -138,6 +138,7 @@ pub struct Session {
     /// with `writer` locked, as the packet that switches is sent.
     configuring: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    ws_driver: Option<Arc<Mutex<crate::ws_net::WsSessionDriver>>>,
     pub address: String,
     pub name: String,
     pub counters: Arc<Mutex<Option<Arc<Counters>>>>,
@@ -261,6 +262,7 @@ impl Session {
             writer: Arc::new(Mutex::new(None)),
             configuring: Arc::new(AtomicBool::new(false)),
             thread: None,
+            ws_driver: None,
             address: "studio-replay".to_owned(),
             name: name.to_owned(),
             counters: Arc::new(Mutex::new(None)),
@@ -298,47 +300,69 @@ impl Session {
         let recorder = Arc::new(Mutex::new(None));
         let thread_recorder = recorder.clone();
         let (address_owned, name_owned) = (address.to_owned(), name.to_owned());
-        let thread = std::thread::Builder::new()
-            .name("horizon-net".into())
-            .spawn(move || {
-                horizon_threads::favour_current();
-                let result = run(
-                    local,
-                    &address_owned,
-                    &name_owned,
-                    auth.as_deref(),
-                    info,
-                    &lang,
-                    &send,
-                    &thread_writer,
-                    &thread_configuring,
-                    &thread_counters,
-                    &thread_cookies,
-                    &thread_far,
-                    transferred,
-                    &resources,
-                    lan,
-                    &thread_recorder,
-                );
-                thread_far.cancel();
-                let from_server = result.is_ok();
-                let why = result.unwrap_or_else(|e| e);
-                if let Some(w) = thread_writer.lock().unwrap().take() {
-                    w.shutdown();
-                }
-                let _ = send.send(Event::Disconnected {
-                    reason: why.text,
-                    key: why.key,
-                    from_server,
-                });
-            })
-            .ok();
+        let (thread, ws_driver) = if local.is_none()
+            && horizon_protocol::servers::is_ws_address(address)
+        {
+            let driver = crate::ws_net::WsSessionDriver::connect(
+                address,
+                name,
+                info,
+                lang,
+                send,
+                writer.clone(),
+                configuring.clone(),
+                counters.clone(),
+                cookies.clone(),
+                far.clone(),
+                transferred,
+                resources,
+            );
+            (None, Some(Arc::new(Mutex::new(driver))))
+        } else {
+            let thread = std::thread::Builder::new()
+                .name("horizon-net".into())
+                .spawn(move || {
+                    horizon_threads::favour_current();
+                    let result = run(
+                        local,
+                        &address_owned,
+                        &name_owned,
+                        auth.as_deref(),
+                        info,
+                        &lang,
+                        &send,
+                        &thread_writer,
+                        &thread_configuring,
+                        &thread_counters,
+                        &thread_cookies,
+                        &thread_far,
+                        transferred,
+                        &resources,
+                        lan,
+                        &thread_recorder,
+                    );
+                    thread_far.cancel();
+                    let from_server = result.is_ok();
+                    let why = result.unwrap_or_else(|e| e);
+                    if let Some(w) = thread_writer.lock().unwrap().take() {
+                        w.shutdown();
+                    }
+                    let _ = send.send(Event::Disconnected {
+                        reason: why.text,
+                        key: why.key,
+                        from_server,
+                    });
+                })
+                .ok();
+            (thread, None)
+        };
         let debug = std::env::var_os("HORIZON_NET_DEBUG").is_some();
         Self {
             events,
             writer,
             configuring,
             thread,
+            ws_driver,
             address: address.to_owned(),
             name: name.to_owned(),
             counters,
@@ -351,6 +375,9 @@ impl Session {
     }
     /// Everything received since the last poll.
     pub fn poll(&self) -> Vec<Event> {
+        if let Some(driver) = &self.ws_driver {
+            driver.lock().unwrap().step();
+        }
         self.events.try_iter().collect()
     }
     /// Starts recording into `recorder`. `initialize` runs first, while the network thread
@@ -607,7 +634,7 @@ fn status(send: &Sender<Event>, text: &str) {
 pub const NOT_SIGNED_IN: &str = "This server is in online mode. Sign in with your Microsoft account in the Horizon launcher to join it.";
 
 /// A translation, or the key itself (Language.getOrDefault).
-fn tr(lang: &Language, key: &str) -> String {
+pub(crate) fn tr(lang: &Language, key: &str) -> String {
     lang.get(key).cloned().unwrap_or_else(|| key.to_owned())
 }
 
@@ -621,21 +648,21 @@ pub struct Reason {
     pub key: Option<String>,
 }
 impl Reason {
-    fn plain(text: impl Into<String>) -> Self {
+    pub(crate) fn plain(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             key: None,
         }
     }
     /// A vanilla key's text in the session's language, with the key.
-    fn keyed(key: &str, lang: &Language) -> Self {
+    pub(crate) fn keyed(key: &str, lang: &Language) -> Self {
         Self {
             text: tr(lang, key),
             key: Some(key.to_owned()),
         }
     }
     /// A Horizon key's text with a `%s` argument filled.
-    fn keyed_arg(key: &str, lang: &Language, arg: &str) -> Self {
+    pub(crate) fn keyed_arg(key: &str, lang: &Language, arg: &str) -> Self {
         let mut r = Self::keyed(key, lang);
         r.text = r.text.replacen("%s", arg, 1);
         r
@@ -643,7 +670,7 @@ impl Reason {
     /// A server's disconnect component: the resolved text and the
     /// `translate` key when the component named one (servers' literal
     /// kicks have none; their text is the server's own language).
-    fn component(reason_json: &str, lang: &Language) -> Self {
+    pub(crate) fn component(reason_json: &str, lang: &Language) -> Self {
         match serde_json::from_str::<serde_json::Value>(reason_json) {
             Ok(v) => Self {
                 text: json_text(&v, lang),
@@ -654,7 +681,7 @@ impl Reason {
     }
     /// The play/configuration phases' disconnect: the reason arrives as
     /// an NBT component.
-    fn tag(tag: &Tag, lang: &Language) -> Self {
+    pub(crate) fn tag(tag: &Tag, lang: &Language) -> Self {
         let key = match tag {
             Tag::Compound(map) => map
                 .get(&JavaString::from("translate"))
@@ -737,7 +764,7 @@ fn older_server(address: &str) -> Option<horizon_protocol::adapter::ServerVersio
 /// `disconnect.timeout`, any other failure with `disconnect.genericReason`
 /// ("Internal Exception: ..."); a stream the server closed ends with
 /// `disconnect.endOfStream` (`Connection.channelInactive`).
-fn connection_lost(e: horizon_protocol::Error, lang: &Language) -> String {
+pub(crate) fn connection_lost(e: horizon_protocol::Error, lang: &Language) -> String {
     if e.is_timed_out() {
         tr(lang, "disconnect.timeout")
     } else if e.is_end_of_stream() {
@@ -1207,7 +1234,7 @@ fn configure(
 /// client has too. Horizon carries vanilla's core pack (the prepared
 /// resources' `data/`), so it names that one when the server offers it, and
 /// the server leaves that pack's entries' data out (`fill_known_entries`).
-fn select_known_packs(offered: Vec<cfg::KnownPack>) -> Vec<cfg::KnownPack> {
+pub(crate) fn select_known_packs(offered: Vec<cfg::KnownPack>) -> Vec<cfg::KnownPack> {
     let (namespace, id, version) = crate::lan::data::CORE_PACK;
     offered
         .into_iter()
@@ -1233,7 +1260,7 @@ fn valid_resource_segment(s: &str, allow_slash: bool) -> bool {
 /// `RegistryDataCollector`: an entry of a pack both sides know comes without
 /// its data, which the client reads from its own copy of the pack
 /// (`data/<namespace>/<registry path>/<path>.json`, `Registries.elementsDirPath`).
-fn fill_known_entries(r: &mut cfg::RegistryData, resources: &Path) {
+pub(crate) fn fill_known_entries(r: &mut cfg::RegistryData, resources: &Path) {
     let (registry_ns, registry_path) = r
         .registry
         .split_once(':')
@@ -1268,7 +1295,7 @@ fn fill_known_entries(r: &mut cfg::RegistryData, resources: &Path) {
     }
 }
 
-fn receive_brand(payload: &cfg::CustomPayload, send: &Sender<Event>) {
+pub(crate) fn receive_brand(payload: &cfg::CustomPayload, send: &Sender<Event>) {
     if payload.channel == "minecraft:brand"
         && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
     {
@@ -1285,7 +1312,7 @@ fn receive_brand(payload: &cfg::CustomPayload, send: &Sender<Event>) {
 }
 
 /// `ClientBrandRetriever.getClientModName`: vanilla's default client brand.
-fn brand() -> Vec<u8> {
+pub(crate) fn brand() -> Vec<u8> {
     let mut w = horizon_protocol::buf::Writer::new();
     w.string("vanilla");
     w.data

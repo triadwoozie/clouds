@@ -1061,6 +1061,14 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
 
           <div class="field">
             <div class="field__header">
+              <label for="input-splash-username" class="field__label">Username</label>
+              <span class="modal-subtitle" style="margin: 0; font-size: var(--text-xs);">Offline / Cracked</span>
+            </div>
+            <input type="text" id="input-splash-username" class="input-text" maxlength="16" placeholder="CloudWalker" aria-label="Player username" />
+          </div>
+
+          <div class="field">
+            <div class="field__header">
               <label for="select-resource-version" class="field__label">Version</label>
               <span id="resource-version-size" class="field__value">~44 MB</span>
             </div>
@@ -1665,6 +1673,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     optionResourceCustom: document.getElementById('option-resource-custom'),
     resourceVersionSize: document.getElementById('resource-version-size'),
     btnPlayClouds: document.getElementById('btn-play-clouds'),
+    inputSplashUsername: document.getElementById('input-splash-username'),
     btnCancelResourceDownload: document.getElementById('btn-cancel-resource-download'),
     btnUploadResources: document.getElementById('btn-upload-resources'),
     btnErrorUploadResources: document.getElementById('btn-error-upload-resources'),
@@ -3479,6 +3488,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     config.username = name;
     if (!config.accounts.includes(name)) config.accounts.push(name);
     saveConfig(config);
+    if (els.inputSplashUsername) els.inputSplashUsername.value = name;
     syncSettingsUI();
     refreshAccountList();
     if (typeof window.CloudsWeb?.setPlayerName === 'function') {
@@ -3972,6 +3982,27 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     if (els.btnPlayClouds) {
       els.btnPlayClouds.addEventListener('click', handlePlayClick);
     }
+    if (els.inputSplashUsername) {
+      els.inputSplashUsername.value = config.username || 'CloudWalker';
+      const commitSplashUsername = () => {
+        const raw = els.inputSplashUsername.value.trim();
+        if (!raw) {
+          els.inputSplashUsername.value = config.username || 'CloudWalker';
+          return;
+        }
+        if (!applyAccountSwitch(raw)) {
+          els.inputSplashUsername.value = config.username || 'CloudWalker';
+        }
+      };
+      els.inputSplashUsername.addEventListener('change', commitSplashUsername);
+      els.inputSplashUsername.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitSplashUsername();
+          els.inputSplashUsername.blur();
+        }
+      });
+    }
     if (els.btnCancelResourceDownload) {
       els.btnCancelResourceDownload.addEventListener('click', () => {
         requestResourceDownloadCancel();
@@ -4376,7 +4407,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
 
 </script>
 <script type="module">
-  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_set_touch_active, clouds_set_touch_action, clouds_text_input, clouds_text_key, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options } from './clouds.js';
+  import initWasm, { clouds_start, clouds_vfs_write, clouds_vfs_read, clouds_vfs_take_dirty, clouds_list_saves, clouds_vfs_list_prefix, clouds_vfs_delete_world, clouds_on_mouse_motion, clouds_set_touch_active, clouds_set_touch_action, clouds_text_input, clouds_text_key, clouds_request_save, clouds_request_pause, clouds_update_options, clouds_set_player_name, clouds_set_player_skin, clouds_reload_options, clouds_ws_on_open, clouds_ws_on_message, clouds_ws_on_error, clouds_ws_on_close } from './clouds.js';
 
   let wasmLoaded = false;
   let wasmInitPromise = null;
@@ -4384,6 +4415,56 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
   let activeVfs = null;
   let syncInFlight = null;
   let syncIntervalId = null;
+  const wsSockets = new Map();
+
+  window.CloudsWeb.wsConnect = (id, url) => {
+    try {
+      const ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      wsSockets.set(id, ws);
+      ws.onopen = () => {
+        if (wasmLoaded) clouds_ws_on_open(id);
+      };
+      ws.onmessage = (event) => {
+        if (!wasmLoaded) return;
+        if (event.data instanceof ArrayBuffer) {
+          clouds_ws_on_message(id, new Uint8Array(event.data));
+        } else if (event.data instanceof Blob) {
+          event.data.arrayBuffer().then((buf) => {
+            if (wasmLoaded) clouds_ws_on_message(id, new Uint8Array(buf));
+          });
+        }
+      };
+      ws.onerror = () => {
+        if (wasmLoaded) clouds_ws_on_error(id, `WebSocket error connecting to ${url}`);
+      };
+      ws.onclose = (event) => {
+        wsSockets.delete(id);
+        const reason = event.reason || (event.wasClean ? '' : `WebSocket closed (${event.code})`);
+        if (wasmLoaded) clouds_ws_on_close(id, reason);
+      };
+    } catch (err) {
+      if (wasmLoaded) {
+        clouds_ws_on_error(id, err?.message || String(err));
+        clouds_ws_on_close(id, '');
+      }
+    }
+  };
+
+  window.CloudsWeb.wsSend = (id, data) => {
+    const ws = wsSockets.get(id);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(data);
+    }
+  };
+
+  window.CloudsWeb.wsClose = (id) => {
+    const ws = wsSockets.get(id);
+    if (ws) {
+      wsSockets.delete(id);
+      try { ws.close(); } catch (_) {}
+    }
+  };
 
   window.CloudsWeb.onMouseMotion = (dx, dy) => {
     if (wasmLoaded) {

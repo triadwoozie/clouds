@@ -105,6 +105,7 @@ pub mod music;
 pub mod native_client_hooks;
 pub mod native_data;
 pub mod net;
+pub mod ws_net;
 pub mod nether_portal;
 pub mod no_resources;
 pub mod offline_name;

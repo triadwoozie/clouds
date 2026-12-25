@@ -436,6 +436,11 @@ pub async fn clouds_start(
     log("[Clouds] WebGPU adapter and device preloaded successfully.");
 
     let name = username.unwrap_or_else(|| "Clouds".to_string());
+    horizon_client::ws_net::set_transport_hooks(
+        |id, url| clouds_ws_connect(id, url),
+        |id, data| clouds_ws_send(id, data),
+        |id| clouds_ws_close(id),
+    );
     horizon_client::web_options::set_options(
         Some(name),
         world_name,
@@ -462,4 +467,38 @@ pub async fn clouds_start(
     }
 
     Ok(())
+}
+
+/// Notify Rust that a browser WebSocket connection opened.
+#[wasm_bindgen]
+pub fn clouds_ws_on_open(id: u32) {
+    horizon_client::ws_net::push_ws_open(id);
+}
+
+/// Forward binary WebSocket data from the browser to Rust.
+#[wasm_bindgen]
+pub fn clouds_ws_on_message(id: u32, data: Vec<u8>) {
+    horizon_client::ws_net::push_ws_message(id, data);
+}
+
+/// Notify Rust that a browser WebSocket connection errored.
+#[wasm_bindgen]
+pub fn clouds_ws_on_error(id: u32, message: String) {
+    horizon_client::ws_net::push_ws_error(id, message);
+}
+
+/// Notify Rust that a browser WebSocket connection closed.
+#[wasm_bindgen]
+pub fn clouds_ws_on_close(id: u32, reason: String) {
+    horizon_client::ws_net::push_ws_close(id, reason);
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = wsConnect)]
+    fn clouds_ws_connect(id: u32, url: &str);
+    #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = wsSend)]
+    fn clouds_ws_send(id: u32, data: &[u8]);
+    #[wasm_bindgen(js_namespace = ["window", "CloudsWeb"], js_name = wsClose)]
+    fn clouds_ws_close(id: u32);
 }
