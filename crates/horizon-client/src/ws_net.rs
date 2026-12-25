@@ -296,6 +296,7 @@ impl WsSessionDriver {
     }
 
     fn fail(&mut self, reason: Reason, from_server: bool) {
+        log::error!("[Clouds WS] session disconnected (from_server={from_server}): {}", reason.text);
         self.far.cancel();
         if let Some(w) = self.shared_writer.lock().unwrap().take() {
             w.shutdown();

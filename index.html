@@ -1605,7 +1605,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       if (this.mode === 'opfs') {
         const entries = [];
         for await (const [name, handle] of this.root.entries()) {
-          if (name !== 'saves' && !(name === 'options.txt' && handle.kind === 'file')) {
+          if (name !== 'saves' && name !== 'skins' && !(name === 'options.txt' && handle.kind === 'file')) {
             entries.push([name, handle.kind]);
           }
         }
@@ -1622,7 +1622,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
         req.onsuccess = () => {
           for (const rawPath of req.result) {
             const path = String(rawPath);
-            if (path !== 'options.txt' && !path.startsWith('saves/')) {
+            if (path !== 'options.txt' && !path.startsWith('saves/') && !path.startsWith('skins/')) {
               store.delete(rawPath);
             }
           }
@@ -3522,10 +3522,21 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     return bytes;
   }
 
-  function applyAccountSkin(name) {
+  function skinVfsPath(name) {
+    return `skins/${encodeURIComponent(String(name || 'Player'))}.png`;
+  }
+
+  async function applyAccountSkin(name) {
     const skin = getAccountSkin(name);
     try {
-      const png = skin.type === 'custom' ? skinBytesFromDataUrl(skin.dataUrl) : null;
+      let png = skin.type === 'custom' ? skinBytesFromDataUrl(skin.dataUrl) : null;
+      if (skin.type === 'custom' && !png) {
+        try {
+          if (await vfs.fileExists(skinVfsPath(name))) {
+            png = await vfs.readFile(skinVfsPath(name));
+          }
+        } catch (_) {}
+      }
       if (skin.type === 'custom' && !png) {
         showToast('Saved skin image could not be read; using the default skin.');
         return;
@@ -3644,7 +3655,7 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
     skinDraft = null;
   }
 
-  function applySkinDraft() {
+  async function applySkinDraft() {
     if (!skinPickerAccount || !skinDraft) return;
     if (!config.skinByAccount || typeof config.skinByAccount !== 'object') config.skinByAccount = {};
     const previousSkin = config.skinByAccount[skinPickerAccount];
@@ -3655,7 +3666,17 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       showToast('Could not save this skin in browser storage.');
       return;
     }
-    if (skinPickerAccount === config.username) applyAccountSkin(skinPickerAccount);
+    if (skinDraft.type === 'custom') {
+      const png = skinBytesFromDataUrl(skinDraft.dataUrl);
+      if (png) {
+        try {
+          await vfs.writeFile(skinVfsPath(skinPickerAccount), png);
+        } catch (err) {
+          console.warn('[Clouds Skin] Could not persist skin PNG to VFS:', err);
+        }
+      }
+    }
+    if (skinPickerAccount === config.username) await applyAccountSkin(skinPickerAccount);
     refreshAccountList();
     closeSkinPicker();
     showToast(`Skin saved for ${skinPickerAccount}.`);
@@ -4452,15 +4473,20 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
           });
         }
       };
-      ws.onerror = () => {
-        if (wasmLoaded) clouds_ws_on_error(id, `Cannot reach WebSocket server at ${url} (check URL, TLS cert, or proxy)`);
+      ws.onerror = (event) => {
+        console.error('[Clouds WS] error:', { url, event });
+        if (wasmLoaded) clouds_ws_on_error(id, `WebSocket error (${url})`);
       };
       ws.onclose = (event) => {
         wsSockets.delete(id);
-        const reason = event.reason || (event.wasClean ? '' : `WebSocket closed (${event.code})`);
+        const reason = event.reason || (event.wasClean ? '' : `WebSocket closed (code ${event.code})`);
+        if (!event.wasClean || event.code !== 1000) {
+          console.error('[Clouds WS] closed:', { url, code: event.code, reason: event.reason, wasClean: event.wasClean });
+        }
         if (wasmLoaded) clouds_ws_on_close(id, reason);
       };
     } catch (err) {
+      console.error('[Clouds WS] connect threw:', { url, err });
       if (wasmLoaded) {
         const msg = err?.message || String(err);
         clouds_ws_on_error(id, msg);
@@ -4743,6 +4769,12 @@ body.engine-started .hud-bar.is-expanded .hud-group--actions {
       let skinPng = null;
       if (currentSkin.type === 'custom') {
         skinPng = skinBytesForWasm(currentSkin.dataUrl);
+        if (!skinPng) {
+          const skinPath = `skins/${encodeURIComponent(String(config.username || 'Player'))}.png`;
+          if (await vfs.fileExists(skinPath)) {
+            skinPng = await vfs.readFile(skinPath);
+          }
+        }
         if (!skinPng) currentSkin = { type: 'default', slim: false };
       }
       clouds_set_player_skin(currentSkin.type, skinPng, Boolean(currentSkin.slim));

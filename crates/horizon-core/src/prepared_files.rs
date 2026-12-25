@@ -94,7 +94,7 @@ fn norm_vfs_path(path: &str) -> String {
 }
 
 fn mark_vfs_dirty(norm: String) {
-    if !norm.is_empty() {
+    if !norm.is_empty() && !norm.starts_with(".horizon-cache/") {
         VFS_DIRTY
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

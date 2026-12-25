@@ -299,7 +299,7 @@ impl Game<'_> {
     /// again, with the load-failure toast; with none left to drop, the pack
     /// screen again, with the error.
     fn selection_reload_failed(&mut self, error: &str) {
-        log::warn!("Horizon: resource reload failed: {error}");
+        log::error!("[Clouds ResourcePack] resource reload failed: {error}");
         let all = packs::discover(&self.vanilla_root(), &packs_dir());
         if packs::able_to_clear_any_pack(&all, &self.settings.resource_packs) {
             // clearResourcePacksOnError.

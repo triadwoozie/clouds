@@ -351,8 +351,10 @@ pub fn clouds_set_player_skin(
     png: Option<Vec<u8>>,
     slim: bool,
 ) -> Result<(), JsValue> {
-    horizon_client_render::skins::set_web_offline_skin_override(&kind, png, slim)
-        .map_err(|e| JsValue::from_str(&e))?;
+    horizon_client_render::skins::set_web_offline_skin_override(&kind, png, slim).map_err(|e| {
+        error(&format!("[Clouds Skin] Failed to apply skin ({kind}): {e}"));
+        JsValue::from_str(&e)
+    })?;
     horizon_client::web_options::request_web_skin_update();
     Ok(())
 }

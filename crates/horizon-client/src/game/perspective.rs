@@ -483,6 +483,7 @@ impl Game<'_> {
             let mut m = Mob::new(0, kind, p.position, self.yaw);
             m.head_pitch = self.pitch;
             self.player_model = Some(m);
+            horizon_client::web_options::request_web_skin_update();
         }
         let pose = p.pose;
         let crouching = pose == Pose::Crouching;

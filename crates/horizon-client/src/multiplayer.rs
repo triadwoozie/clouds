@@ -322,7 +322,10 @@ fn poll_ws_pings_into(servers: &[ServerEntry], pings: &Pings, icons: &Icons, fil
             .and_then(|s| s.icon.as_deref());
         let ping = match outcome {
             Ok((json, ms)) => ping_from_json(json, ms, &address, saved, icons, file),
-            Err(err) => Ping::Failed(err),
+            Err(err) => {
+                log::error!("[Clouds WS Ping] {address} failed: {err}");
+                Ping::Failed(err)
+            }
         };
         pings.lock().unwrap().insert(address, ping);
     }
@@ -1165,12 +1168,19 @@ impl Screen {
                                     version.clone().with_color(crate::text::RED),
                                     "gui/sprites/server_list/incompatible".to_owned(),
                                 ),
-                                Some(Ping::Failed(_)) => (
-                                    Text::translate("multiplayer.status.cannot_connect", &[])
-                                        .with_color(0xFF0000),
-                                    Text::empty(),
-                                    "gui/sprites/server_list/unreachable".to_owned(),
-                                ),
+                                Some(Ping::Failed(err)) => {
+                                    let msg = if cfg!(target_arch = "wasm32") && !err.is_empty() {
+                                        Text::literal(err.clone()).with_color(0xFFFF_5555)
+                                    } else {
+                                        Text::translate("multiplayer.status.cannot_connect", &[])
+                                            .with_color(0xFF0000)
+                                    };
+                                    (
+                                        msg,
+                                        Text::empty(),
+                                        "gui/sprites/server_list/unreachable".to_owned(),
+                                    )
+                                }
                                 _ => {
                                     // The pinging bars bounce, offset by the row.
                                     let frame = (millis / 100 + i as u128 * 2) & 7;
